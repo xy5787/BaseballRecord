@@ -393,7 +393,7 @@ function startPA(code) {
   draft = { t: 'pa', code, fld: d.dflt || '', mv: def.mv, me: {}, bTo: def.bTo, rbiAuto: true, rbi: 0, noRun: false, memo: '' };
   if (overrideSlot != null) draft.slot = overrideSlot;
   const ev = buildEv(), v = BS.validate(S, ev, G);
-  const needF = d.fld === 'one' || (d.fld === 'seq' && code !== 'KO' && code !== 'FC');
+  const needF = d.fld === 'one' || d.fld === 'dir' || (d.fld === 'seq' && code !== 'KO' && code !== 'FC');
   const hasR = [1, 2, 3].some(b => S.bases[b]);
   if (G.meta.quick && !hasR && !needF && !v.E.length && !v.W.length) { commit(ev); return; }
   openDraft();
@@ -434,7 +434,8 @@ function updDraft() {
   const isPA = draft.t === 'pa', d = isPA ? BS.BY[draft.code] : BS.RBY[draft.code];
   let f = '';
   if (d.fld) {
-    const ttl = { dir: '타구 방향 (선택)', one: '처리한 수비 번호', seq: '공을 처리한 순서대로 누르세요' }[d.fld];
+    const quickDir = d.fld === 'dir' && ![1, 2, 3].some(b => S.bases[b]);
+    const ttl = { dir: quickDir ? '타구 방향 (누르면 바로 저장 · 모르면 아래 저장)' : '타구 방향 (선택)', one: '처리한 수비 번호', seq: '공을 처리한 순서대로 누르세요' }[d.fld];
     const cur = draft.fld || '', sel = d.fld === 'seq' ? [] : [cur];
     const nt = isPA ? BS.notation(draft.code, cur) : BS.runNotation(draft.code, cur);
     f = '<div class="sec"><b>' + ttl + '</b><div class="fp">' + FPOS.map(([n, k]) => '<button data-f="' + n + '" aria-pressed="' + sel.includes(String(n)) + '"><b>' + n + '</b><span>' + k + '</span></button>').join('') + '</div>' +
@@ -478,7 +479,10 @@ $('sh').addEventListener('click', e => {
     const n = b.dataset.f;
     if (n === 'bk') draft.fld = draft.fld.split('-').slice(0, -1).join('-');
     else if (d.fld === 'seq') draft.fld = draft.fld ? draft.fld + '-' + n : n;
-    else draft.fld = draft.fld === n ? '' : n;
+    else {
+      draft.fld = draft.fld === n ? '' : n;
+      if (d.fld === 'dir' && draft.fld && ![1, 2, 3].some(x => S.bases[x])) { const ev = buildEv(), v = BS.validate(S, ev, G); if (!v.E.length && !v.W.length) { commit(ev); return; } }
+    }
   } else if (b.dataset.to != null) {
     const bb = +b.dataset.b, to = b.dataset.to === 'X' ? 'X' : +b.dataset.to;
     if (bb === 0) draft.bTo = to; else draft.mv[bb] = to;
