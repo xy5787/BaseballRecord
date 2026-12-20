@@ -919,11 +919,11 @@ function stValues() {
 }
 function loadStF() {
   if (stF) return stF;
-  try { const x = JSON.parse(localStorage.getItem(SF_KEY) || 'null'); if (x) stF = { seasons: new Set(x.seasons), comps: new Set(x.comps), stages: new Set(x.stages) }; } catch (e) { }
+  try { const x = JSON.parse(localStorage.getItem(SF_KEY) || 'null'); if (x) stF = { seasons: new Set(x.seasons), comps: new Set(x.comps), stages: new Set(x.stages), pre: x.pre == null ? null : x.pre }; } catch (e) { }
   if (!stF) { const v = stValues(); stF = { seasons: new Set(v.seasons.slice(0, 1)), comps: new Set(v.comps.filter(c => !OFFICIAL_NOT.includes(c))), stages: new Set(v.stages) }; }
   return stF;
 }
-function saveStF() { try { localStorage.setItem(SF_KEY, JSON.stringify({ seasons: [...stF.seasons], comps: [...stF.comps], stages: [...stF.stages] })); } catch (e) { } }
+function saveStF() { try { localStorage.setItem(SF_KEY, JSON.stringify({ seasons: [...stF.seasons], comps: [...stF.comps], stages: [...stF.stages], pre: stF.pre })); } catch (e) { } }
 const PRESETS = [
   ['SBC 정규리그', v => ({ comps: ['SBC'], stages: ['정규리그'] })],
   ['SBC 정규 + 플레이오프', v => ({ comps: ['SBC'], stages: ['정규리그', '플레이오프'] })],
@@ -988,8 +988,7 @@ function filteredGames() { const f = loadStF(); return allGames().filter(g => f.
 function renderStats() {
   const v = stValues(), f = loadStF();
   const tog = (arr, set, key, lab) => arr.map(x => '<button data-tk="' + key + '" data-tv="' + esc(x) + '" aria-pressed="' + set.has(x) + '">' + esc(lab ? lab(x) : x) + '</button>').join('') || '<span class="small">기록된 경기가 없습니다</span>';
-  const same = (set, arr, all) => { const want = new Set(arr.filter(x => all.includes(x))); return all.every(x => set.has(x) === want.has(x)); };
-  $('stPre').innerHTML = PRESETS.map((p, i) => { const q = p[1](v), on = same(f.comps, q.comps, v.comps) && same(f.stages, q.stages, v.stages); return '<button data-pre="' + i + '" aria-pressed="' + on + '">' + esc(p[0]) + '</button>'; }).join('');
+  $('stPre').innerHTML = PRESETS.map((p, i) => '<button data-pre="' + i + '" aria-pressed="' + (f.pre === i) + '">' + esc(p[0]) + '</button>').join('');
   $('stSea').innerHTML = tog(v.seasons, f.seasons, 'seasons');
   $('stComp').innerHTML = tog(v.comps, f.comps, 'comps');
   $('stStage').innerHTML = tog(v.stages, f.stages, 'stages', stageLabel);
@@ -1027,8 +1026,8 @@ async function exportStatsXlsx(btn, list, bt, pt) {
 $('v-stats').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const f = loadStF(), v = stValues();
-  if (b.dataset.tk) { const set = f[b.dataset.tk], x = b.dataset.tv; set.has(x) ? set.delete(x) : set.add(x); }
-  else if (b.dataset.pre) { const p = PRESETS[+b.dataset.pre][1](v); f.comps = new Set(p.comps); f.stages = new Set(p.stages); if (!f.seasons.size) f.seasons = new Set(v.seasons.slice(0, 1)); }
+  if (b.dataset.tk) { const set = f[b.dataset.tk], x = b.dataset.tv; set.has(x) ? set.delete(x) : set.add(x); if (b.dataset.tk !== 'seasons') f.pre = null; }
+  else if (b.dataset.pre) { const p = PRESETS[+b.dataset.pre][1](v); f.comps = new Set(p.comps); f.stages = new Set(p.stages); f.pre = +b.dataset.pre; if (!f.seasons.size) f.seasons = new Set(v.seasons.slice(0, 1)); }
   else return;
   saveStF(); renderStats();
 });
@@ -1040,7 +1039,7 @@ $('stOut').addEventListener('click', e => {
 
 $('games').addEventListener('click', e => {
   const fs = e.target.closest('[data-foldstat]'), ce = e.target.closest('[data-comp]');
-  if (fs) { e.preventDefault(); const [season, comp] = fs.dataset.foldstat.split('|'); const v = stValues(); stF = { seasons: new Set([season]), comps: new Set([comp]), stages: new Set(v.stages) }; saveStF(); show('stats'); return; }
+  if (fs) { e.preventDefault(); const [season, comp] = fs.dataset.foldstat.split('|'); const v = stValues(); stF = { seasons: new Set([season]), comps: new Set([comp]), stages: new Set(v.stages), pre: null }; saveStF(); show('stats'); return; }
   if (ce) { openCompEdit(games[ce.dataset.comp]); return; }
   const o = e.target.closest('[data-open]'), d = e.target.closest('[data-del]'), sd = e.target.closest('[data-send]');
   if (sd) { const g = games[sd.dataset.send]; copy('[야구기록] ' + g.meta.date + ' vs ' + g.teams[1 - (g.us || 0)].name + '\n' + JSON.stringify(g), '경기 기록(보내기용)'); return; }
