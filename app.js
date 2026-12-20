@@ -867,7 +867,7 @@ function aggregate(list) {
 }
 const rate = (n, d, k) => d ? (n / d).toFixed(k == null ? 3 : k).replace(/^0(?=\.)/, '') : '-';
 const BCOLS = [['name', '선수'], ['G', '경기'], ['PA', '타석'], ['AB', '타수'], ['H', '안타'], ['D', '2루타'], ['T', '3루타'], ['HR', '홈런'], ['R', '득점'], ['RBI', '타점'], ['BB', '볼넷'], ['HBP', '사구'], ['SO', '삼진'], ['SB', '도루'], ['SAC', '희생'], ['AVG', '타율'], ['OBP', '출루율'], ['SLG', '장타율'], ['OPS', 'OPS']];
-const PCOLS = [['name', '투수'], ['G', '경기'], ['IP', '이닝'], ['BF', '타자'], ['NP', '투구수'], ['PS', 'S'], ['PB', 'B'], ['H', '피안타'], ['HR', '피홈런'], ['BB4', '4사구'], ['SO', '삼진'], ['R', '실점'], ['ER', '자책'], ['ERA', '평균자책'], ['WHIP', 'WHIP']];
+const PCOLS = [['name', '투수'], ['G', '경기'], ['IP', '이닝'], ['BF', '타자'], ['NP', '투구수'], ['PS', 'S'], ['PB', 'B'], ['H', '피안타'], ['HR', '피홈런'], ['BB4', '4사구'], ['SO', '삼진'], ['R', '실점'], ['ER', '자책'], ['ERA', '평균자책(7)'], ['WHIP', 'WHIP']];
 function batVal(b, k) {
   const tb = b.H + b.D + 2 * b.T + 3 * b.HR, ob = b.AB + b.BB + b.HBP + b.SF;
   if (k === 'AVG') return b.AB ? b.H / b.AB : -1;
@@ -880,14 +880,14 @@ function batText(b, k) { if (k === 'name') return b.name; const v = batVal(b, k)
 function pitVal(p, k) {
   const ip = p.outs / 3;
   if (k === 'IP') return p.outs; if (k === 'BB4') return p.BB + p.HBP;
-  if (k === 'ERA') return p.erMiss || !ip ? 99 : p.ER * 9 / ip;
+  if (k === 'ERA') return p.erMiss || !ip ? 99 : p.ER * 7 / ip;
   if (k === 'WHIP') return ip ? (p.H + p.BB) / ip : 99;
   if (k === 'ER') return p.erMiss ? -1 : p.ER;
   return p[k];
 }
 function pitText(p, k) {
   if (k === 'name') return p.name; if (k === 'IP') return ip(p.outs);
-  if (k === 'ERA') return p.erMiss || !p.outs ? '-' : (p.ER * 9 / (p.outs / 3)).toFixed(2);
+  if (k === 'ERA') return p.erMiss || !p.outs ? '-' : (p.ER * 7 / (p.outs / 3)).toFixed(2);
   if (k === 'WHIP') return p.outs ? ((p.H + p.BB) / (p.outs / 3)).toFixed(2) : '-';
   if (k === 'ER') return p.erMiss ? (p.ER ? p.ER + '+' : '-') : p.ER;
   return pitVal(p, k);
@@ -911,7 +911,7 @@ function renderStats() {
     '<details><summary class="small" style="cursor:pointer;min-height:40px;display:flex;align-items:center">포함된 경기 ' + list.length + '개 보기</summary><ul class="gl">' + list.map(g => { const s = BS.replay(g), r = gameResult(s, g); return '<li><div class="t"><b>' + esc(g.meta.date) + ' vs ' + esc(g.teams[1 - (g.us || 0)].name) + '</b><span class="small">' + esc(compOf(g)) + ' · ' + esc(stageLabel(stageOf(g))) + (g.meta.league ? ' · ' + esc(g.meta.league) : '') + ' · ' + r.rf + ' : ' + r.ra + ' ' + (r.r || '진행 중') + '</span></div></li>'; }).join('') + '</ul></details>' +
     '<h3>타자 누적</h3><div class="scroll"><table class="ps st" style="min-width:0"><thead><tr>' + th(BCOLS, stSort.bat, 'bat') + '</tr></thead><tbody>' + bt.map(b => '<tr>' + BCOLS.map(([k]) => '<td>' + esc(batText(b, k)) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' +
     '<h3>투수 누적</h3><div class="scroll"><table class="ps st" style="min-width:0"><thead><tr>' + th(PCOLS, stSort.pit, 'pit') + '</tr></thead><tbody>' + pt.map(p => '<tr>' + PCOLS.map(([k]) => '<td>' + esc(pitText(p, k)) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' +
-    '<p class="small">타율·출루율·장타율은 이 범위의 합계로 계산합니다. 평균자책은 9이닝 기준이며, 자책을 입력하지 않은 경기가 섞인 투수는 비워 둡니다(자책 칸의 +). 선수는 이름으로 묶습니다.</p>' +
+    '<p class="small">타율·출루율·장타율은 이 범위의 합계로 계산합니다. 평균자책은 7이닝 기준(자책×7÷이닝)이며, 자책을 입력하지 않은 경기가 섞인 투수는 비워 둡니다(자책 칸의 +). 선수는 이름으로 묶습니다.</p>' +
     '<div class="exp"><button class="btn" id="stCpB">타자 누적 복사</button><button class="btn" id="stCpP">투수 누적 복사</button><button class="btn pri" id="stX">엑셀(.xlsx) 저장</button></div>';
   $('stCpB').onclick = () => copy(tsv(stTable('bat', bt)), '타자 누적');
   $('stCpP').onclick = () => copy(tsv(stTable('pit', pt)), '투수 누적');
