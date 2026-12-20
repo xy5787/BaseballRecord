@@ -926,8 +926,10 @@ function loadStF() {
 function saveStF() { try { localStorage.setItem(SF_KEY, JSON.stringify({ seasons: [...stF.seasons], comps: [...stF.comps], stages: [...stF.stages] })); } catch (e) { } }
 const PRESETS = [
   ['SBC 정규리그', v => ({ comps: ['SBC'], stages: ['정규리그'] })],
-  ['SBC 정규+플레이오프', v => ({ comps: ['SBC'], stages: v.stages })],
-  ['SBC + 하계교류전', v => ({ comps: ['SBC', '하계교류전'], stages: v.stages })],
+  ['SBC 정규 + 플레이오프', v => ({ comps: ['SBC'], stages: ['정규리그', '플레이오프'] })],
+  ['SBC 플레이오프', v => ({ comps: ['SBC'], stages: ['플레이오프'] })],
+  ['하계교류전', v => ({ comps: ['하계교류전'], stages: v.stages })],
+  ['킹고배', v => ({ comps: ['킹고배'], stages: v.stages })],
   ['공식전 전체', v => ({ comps: v.comps.filter(c => !OFFICIAL_NOT.includes(c)), stages: v.stages })],
   ['연습 포함 전체', v => ({ comps: v.comps, stages: v.stages })],
 ];
