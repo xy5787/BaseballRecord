@@ -464,12 +464,17 @@ form.ng .ck input{min-height:auto;width:20px;height:20px}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script>window.APP_VERSION = 'v10';</script>
 <script src="firebase-config.js"></script>
 <script src="engine.js"></script>
 <script src="app.js"></script>
 <script>
 if ('serviceWorker' in navigator && !(window.claude && window.claude.use)) {
-  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  /* 새 버전이 올라오면 자동으로 적용: 기록 입력 창이 열려 있지 않을 때 새로고침 */
+  const hadCtrl = !!navigator.serviceWorker.controller; let reloading = false;
+  const apply = () => { if (reloading) return; if (document.getElementById('sh').classList.contains('on')) { setTimeout(apply, 3000); return; } reloading = true; location.reload(); };
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtrl) apply(); });
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').then(r => { document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update().catch(() => {}); }); }).catch(() => {}));
 }
 </script>
 </body>

@@ -871,6 +871,7 @@ function gameResult(S, g) { const us = g.us || 0, rf = BS.total(S.runs[us]), ra 
 let openFolds = null;
 function renderGames() {
   $('storeNote').textContent = fbMode ? (fbUser ? '팀 서버에 저장됩니다(' + fbUser.email + '). 팀원 기기에도 바로 보입니다. 한 경기는 한 기기에서만 기록하세요.' : '로그인하지 않아 이 기기에만 저장됩니다. 위쪽 초록 띠의 저장 상태 버튼을 눌러 로그인하세요.') : db ? '팀 공유 저장소에 저장됩니다. 이 페이지를 공유받은 팀원도 같은 목록을 봅니다. 한 경기는 한 기기에서만 기록하세요.' : '지금은 이 기기(브라우저)에만 저장됩니다. 경기가 끝나면 각 경기의 "보내기"를 눌러 복사한 내용을 기록 담당에게 카톡 등으로 보내 주세요. 받은 사람은 "백업 불러오기"에 붙여 넣으면 됩니다.';
+  if (window.APP_VERSION) $('storeNote').textContent += ' · 앱 버전 ' + window.APP_VERSION;
   fillCompForm();
   const list = Object.values(games).sort((a, b) => (b.meta.date || '').localeCompare(a.meta.date || '') || (b.updated || 0) - (a.updated || 0));
   if (!list.length) { $('games').innerHTML = '<li class="small">저장된 경기가 없습니다.</li>'; if (!$('ngDate').value) $('ngDate').value = today(); return; }
