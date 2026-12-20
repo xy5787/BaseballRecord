@@ -345,9 +345,9 @@ function defSheet(t) {
 function defExtra(t) {
   const f = 1 - t, er = G.meta.er || {};
   const fit = document.body.classList.contains('fit') && innerWidth >= 768 && innerHeight >= 600, op = dxOpen != null ? dxOpen : !fit;
-  let h = '<details id="dxd"' + (op ? ' open' : '') + '><summary>투수 요약 · 수비 코멘트</summary><h3>투수 요약</h3><div class="scroll"><table class="ps"><thead><tr><th class="l">투수</th><th>이닝</th><th>실점</th><th>자책</th><th>S</th><th>B</th><th>T</th><th>4사구</th><th>K</th><th>H</th></tr></thead><tbody>';
+  let h = '<details id="dxd"' + (op ? ' open' : '') + '><summary>투수 요약 · 수비 코멘트</summary><h3>투수 요약</h3><div class="scroll"><table class="ps"><thead><tr><th class="l">투수</th><th>이닝</th><th>실점</th><th>자책</th><th>평균자책(7)</th><th>S</th><th>B</th><th>T</th><th>4사구</th><th>K</th><th>H</th></tr></thead><tbody>';
   S.pit[f].forEach((p, i) => {
-    h += '<tr><td class="nm">' + esc(BS.pLabel(p)) + '</td><td>' + ip(p.outs) + '</td><td>' + p.R + '</td><td><input inputmode="numeric" data-er="' + f + ':' + i + '" value="' + esc(er[f + ':' + i] != null ? er[f + ':' + i] : '') + '" aria-label="자책점"></td><td>' + p.PS + '</td><td>' + p.PB + '</td><td><b>' + p.NP + '</b></td><td>' + (p.BB + p.HBP) + '</td><td>' + p.SO + '</td><td>' + p.H + '</td></tr>';
+    h += '<tr><td class="nm">' + esc(BS.pLabel(p)) + '</td><td>' + ip(p.outs) + '</td><td>' + p.R + '</td><td><input inputmode="numeric" data-er="' + f + ':' + i + '" value="' + esc(er[f + ':' + i] != null ? er[f + ':' + i] : '') + '" placeholder="' + p.ER + '" aria-label="자책점(비우면 자동 ' + p.ER + ')"></td><td><b>' + era7(erOf(G, f, i, p), p.outs) + '</b></td><td>' + p.PS + '</td><td>' + p.PB + '</td><td><b>' + p.NP + '</b></td><td>' + (p.BB + p.HBP) + '</td><td>' + p.SO + '</td><td>' + p.H + '</td></tr>';
   });
   h += '</tbody></table></div><h3>수비 코멘트</h3><textarea class="dnote" id="defNote" placeholder="수비 위치, 중계 플레이, 배터리 메모 등">' + esc(G.meta.defNote || '') + '</textarea></details>';
   return h;
@@ -645,11 +645,17 @@ function openEnd(reason) {
   $('enOk').onclick = () => commit({ t: 'end', reason: $('enR').value.trim() });
 }
 
+/* 자책: 직접 입력한 값이 있으면 그 값, 없으면 규칙 기반 자동 계산값 */
+function erOver(g, f, i) { const v = ((g.meta || {}).er || {})[f + ':' + i]; return v !== undefined && v !== '' && !isNaN(+v) ? +v : null; }
+function erOf(g, f, i, p) { const o = erOver(g, f, i); return o == null ? p.ER : o; }
+const era7 = (er, outs) => outs ? (er * 7 / (outs / 3)).toFixed(2) : '-';
+
 /* ---------- 박스스코어 · 내보내기 ---------- */
 const BCOL = [['PA', '타석'], ['AB', '타수'], ['R', '득점'], ['H', '안타'], ['D', '2루타'], ['T', '3루타'], ['HR', '홈런'], ['RBI', '타점'], ['BB', '볼넷'], ['HBP', '사구'], ['SO', '삼진'], ['SB', '도루'], ['CS', '도루실패'], ['SAC', '희생']];
-const PCOL = [['IP', '이닝'], ['BF', '타자'], ['NP', '투구수(T)'], ['PS', 'S'], ['PB', 'B'], ['H', '피안타'], ['HR', '피홈런'], ['BB', '볼넷'], ['HBP', '사구'], ['SO', '삼진'], ['R', '실점']];
+const PCOL = [['IP', '이닝'], ['BF', '타자'], ['NP', '투구수(T)'], ['PS', 'S'], ['PB', 'B'], ['H', '피안타'], ['HR', '피홈런'], ['BB', '볼넷'], ['HBP', '사구'], ['SO', '삼진'], ['R', '실점'], ['ER', '자책'], ['ERA', '평균자책(7)']];
 const ip = o => Math.floor(o / 3) + (o % 3 ? '.' + (o % 3) : '');
 const avg = (h, ab) => ab ? (h / ab).toFixed(3).replace(/^0/, '') : '-';
+function pcell(t, i, p, k) { if (k === 'IP') return ip(p.outs); if (['NP', 'PS', 'PB'].includes(k) && !BS.tracked(G, 1 - t)) return '-'; if (k === 'ER') return erOf(G, t, i, p); if (k === 'ERA') return era7(erOf(G, t, i, p), p.outs); return p[k]; }
 function batRows(t) { return S.batKeys.map(k => S.bat[k]).filter(b => b.t === t).sort((a, b) => a.s - b.s); }
 function renderBox() {
   if (!G) { $('box').innerHTML = '<p class="small">경기를 먼저 고르세요.</p>'; return; }
@@ -660,7 +666,7 @@ function renderBox() {
       rows.map(r => '<tr><td>' + (r.s + 1) + '</td><td class="l">' + esc(r.name) + (r.no !== '' ? ' #' + esc(r.no) : '') + '</td>' + BCOL.map(c => '<td>' + r[c[0]] + '</td>').join('') + '<td>' + avg(r.H, r.AB) + '</td></tr>').join('') +
       '<tr style="font-weight:700"><td></td><td class="l">합계</td>' + BCOL.map(c => '<td>' + sum(c[0]) + '</td>').join('') + '<td>' + avg(sum('H'), sum('AB')) + '</td></tr></tbody></table></div>';
     h += '<h3>' + esc(G.teams[t].name) + ' 투수</h3><div class="scroll"><table><thead><tr><th class="l">투수</th>' + PCOL.map(c => '<th>' + c[1] + '</th>').join('') + '</tr></thead><tbody>' +
-      S.pit[t].map(p => '<tr><td class="l">' + esc(BS.pLabel(p)) + '</td>' + PCOL.map(c => '<td>' + (c[0] === 'IP' ? ip(p.outs) : ['NP', 'PS', 'PB'].includes(c[0]) && !BS.tracked(G, 1 - t) ? '-' : p[c[0]]) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
+      S.pit[t].map((p, i) => '<tr><td class="l">' + esc(BS.pLabel(p)) + '</td>' + PCOL.map(c => '<td>' + pcell(t, i, p, c[0]) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
   });
   $('box').innerHTML = h;
   document.querySelectorAll('#v-box .dl').forEach(b => b.hidden = !dl);
@@ -675,7 +681,7 @@ function batTable() {
 }
 function pitTable() {
   const rows = [['날짜', '상대', '팀', '투수', '등번호'].concat(PCOL.map(c => c[1]))];
-  [US()].forEach(t => S.pit[t].forEach(p => rows.push([G.meta.date, G.teams[1 - t].name, G.teams[t].name, p.name, p.no].concat(PCOL.map(c => c[0] === 'IP' ? ip(p.outs) : p[c[0]])))));
+  [US()].forEach(t => S.pit[t].forEach((p, i) => rows.push([G.meta.date, G.teams[1 - t].name, G.teams[t].name, p.name, p.no].concat(PCOL.map(c => pcell(t, i, p, c[0]))))));
   return rows;
 }
 function logTable() { return [['이닝', '기호', '내용', '메모']].concat(S.log.filter(l => l.kind !== 'half').map(l => [l.half || '', l.sym || '', l.text, l.memo || ''])); }
@@ -694,9 +700,9 @@ function defTable(t) {
   const f = 1 - t, segs = S.seg[t].filter(g => g.cells.length || g.T); let M = 1; segs.forEach(g => M = Math.max(M, g.cells.length));
   const rows = [['이닝', '투수'].concat(Array.from({ length: M }, (_, i) => [(i + 1) + ' 투구', '타순', '결과']).flat(), ['S', 'B', 'T', '4사구', 'K', 'H', '실점'])];
   segs.forEach(g => { const r = [g.inn, S.pit[f][g.p].name]; for (let k = 0; k < M; k++) { const c = S.cells[g.cells[k]]; r.push(c ? c.seq + (c.scored ? ' ✓' : '') : '', c ? c.s + 1 : '', c ? c.text : ''); } rows.push(r.concat([g.S, g.B, g.T, g.BB, g.K, g.H, g.R])); });
-  rows.push([]); rows.push(['투수', '이닝', '실점', '자책', 'S', 'B', 'T', '4사구', 'K', 'H']);
+  rows.push([]); rows.push(['투수', '이닝', '실점', '자책', '평균자책(7)', 'S', 'B', 'T', '4사구', 'K', 'H']);
   const er = G.meta.er || {};
-  S.pit[f].forEach((p, i) => rows.push([p.name, ip(p.outs), p.R, er[f + ':' + i] || '', p.PS, p.PB, p.NP, p.BB + p.HBP, p.SO, p.H]));
+  S.pit[f].forEach((p, i) => rows.push([p.name, ip(p.outs), p.R, erOf(G, f, i, p), era7(erOf(G, f, i, p), p.outs), p.PS, p.PB, p.NP, p.BB + p.HBP, p.SO, p.H]));
   if (G.meta.defNote) rows.push([], ['수비 코멘트', G.meta.defNote]);
   return rows;
 }
@@ -744,8 +750,8 @@ function xpHead(title) {
 }
 function pitSummaryHTML(f) {
   const er = G.meta.er || {};
-  return '<table class="ps"><thead><tr><th class="l">투수</th><th>이닝</th><th>실점</th><th>자책</th><th>S</th><th>B</th><th>T</th><th>4사구</th><th>K</th><th>H</th></tr></thead><tbody>' +
-    S.pit[f].map((p, i) => '<tr><td class="nm">' + esc(BS.pLabel(p)) + '</td><td>' + ip(p.outs) + '</td><td>' + p.R + '</td><td>' + esc(er[f + ':' + i] != null ? er[f + ':' + i] : '') + '</td><td>' + p.PS + '</td><td>' + p.PB + '</td><td><b>' + p.NP + '</b></td><td>' + (p.BB + p.HBP) + '</td><td>' + p.SO + '</td><td>' + p.H + '</td></tr>').join('') + '</tbody></table>';
+  return '<table class="ps"><thead><tr><th class="l">투수</th><th>이닝</th><th>실점</th><th>자책</th><th>평균자책(7)</th><th>S</th><th>B</th><th>T</th><th>4사구</th><th>K</th><th>H</th></tr></thead><tbody>' +
+    S.pit[f].map((p, i) => '<tr><td class="nm">' + esc(BS.pLabel(p)) + '</td><td>' + ip(p.outs) + '</td><td>' + p.R + '</td><td>' + erOf(G, f, i, p) + '</td><td>' + era7(erOf(G, f, i, p), p.outs) + '</td><td>' + p.PS + '</td><td>' + p.PB + '</td><td><b>' + p.NP + '</b></td><td>' + (p.BB + p.HBP) + '</td><td>' + p.SO + '</td><td>' + p.H + '</td></tr>').join('') + '</tbody></table>';
 }
 function buildExport(kind) {
   exporting = true;
@@ -943,7 +949,7 @@ function aggregate(list) {
       const a = pit[p.name] || (pit[p.name] = { name: p.name, no: p.no, G: 0, outs: 0, BF: 0, NP: 0, PS: 0, PB: 0, H: 0, HR: 0, BB: 0, HBP: 0, SO: 0, R: 0, ER: 0, erMiss: 0 });
       if (!seenP.has(p.name)) { a.G++; seenP.add(p.name); }
       ['outs', 'BF', 'NP', 'PS', 'PB', 'H', 'HR', 'BB', 'HBP', 'SO', 'R'].forEach(k => a[k] += p[k] || 0);
-      const v = er[us + ':' + i]; if (v === undefined || v === '' || isNaN(+v)) a.erMiss++; else a.ER += +v;
+      a.ER += erOf(g, us, i, p);
     });
   });
   return { bat: Object.values(bat), pit: Object.values(pit), rec };
@@ -994,7 +1000,7 @@ function renderStats() {
     '<details><summary class="small" style="cursor:pointer;min-height:40px;display:flex;align-items:center">포함된 경기 ' + list.length + '개 보기</summary><ul class="gl">' + list.map(g => { const s = BS.replay(g), r = gameResult(s, g); return '<li><div class="t"><b>' + esc(g.meta.date) + ' vs ' + esc(g.teams[1 - (g.us || 0)].name) + '</b><span class="small">' + esc(compOf(g)) + ' · ' + esc(stageLabel(stageOf(g))) + (g.meta.league ? ' · ' + esc(g.meta.league) : '') + ' · ' + r.rf + ' : ' + r.ra + ' ' + (r.r || '진행 중') + '</span></div></li>'; }).join('') + '</ul></details>' +
     '<h3>타자 누적</h3><div class="scroll"><table class="ps st" style="min-width:0"><thead><tr>' + th(BCOLS, stSort.bat, 'bat') + '</tr></thead><tbody>' + bt.map(b => '<tr>' + BCOLS.map(([k]) => '<td>' + esc(batText(b, k)) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' +
     '<h3>투수 누적</h3><div class="scroll"><table class="ps st" style="min-width:0"><thead><tr>' + th(PCOLS, stSort.pit, 'pit') + '</tr></thead><tbody>' + pt.map(p => '<tr>' + PCOLS.map(([k]) => '<td>' + esc(pitText(p, k)) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' +
-    '<p class="small">타율·출루율·장타율은 이 범위의 합계로 계산합니다. 평균자책은 7이닝 기준(자책×7÷이닝)이며, 자책을 입력하지 않은 경기가 섞인 투수는 비워 둡니다(자책 칸의 +). 선수는 이름으로 묶습니다.</p>' +
+    '<p class="small">타율·출루율·장타율은 이 범위의 합계로 계산합니다. 평균자책은 7이닝 기준(자책×7÷이닝)으로, 4이닝만 던졌어도 7이닝으로 환산됩니다. 자책은 규칙에 따라 자동 계산하며, 수비 시트에서 직접 고친 값이 있으면 그 값을 씁니다. 선수는 이름으로 묶습니다.</p>' +
     '<div class="exp"><button class="btn" id="stCpB">타자 누적 복사</button><button class="btn" id="stCpP">투수 누적 복사</button><button class="btn pri" id="stX">엑셀(.xlsx) 저장</button></div>';
   $('stCpB').onclick = () => copy(tsv(stTable('bat', bt)), '타자 누적');
   $('stCpP').onclick = () => copy(tsv(stTable('pit', pt)), '투수 누적');

@@ -80,12 +80,12 @@ function newState(game) {
     cells: [], grid: {}, col: [1, 0], maxCol: [0, 0], colInn: [{}, {}], lastCell: [null, null],
     slots: L, pit: game.teams.map(tm => [newP(tm.pitcher)]), pc: [0, 0],
     bat: {}, batKeys: [], count: { b: 0, s: 0 }, log: [], over: false, halfPA: 0, suggest: null, evCount: 0,
-    pseq: '', seg: [[], []], bb4: [0, 0], paN: {},
+    pseq: '', seg: [[], []], bb4: [0, 0], paN: {}, xo: 0, xoAt: {},
   };
   newSeg(S);
   return S;
 }
-function newP(p) { p = p || {}; return { name: p.name || '투수', no: p.no || '', outs: 0, BF: 0, H: 0, HR: 0, BB: 0, HBP: 0, SO: 0, R: 0, NP: 0, PS: 0, PB: 0 }; }
+function newP(p) { p = p || {}; return { name: p.name || '투수', no: p.no || '', outs: 0, BF: 0, H: 0, HR: 0, BB: 0, HBP: 0, SO: 0, R: 0, ER: 0, NP: 0, PS: 0, PB: 0 }; }
 function newSeg(S) { const t = S.half, f = 1 - t; S.seg[t].push({ inn: S.inning, team: f, p: S.pc[f], cells: [], S: 0, B: 0, T: 0, BB: 0, K: 0, H: 0, R: 0 }); }
 function curSeg(S) { const a = S.seg[S.half]; return a[a.length - 1]; }
 function pitch(S, kind) { const P = curP(S, 1 - S.half), g = curSeg(S); P.NP++; g.T++; if (kind === 'B') { P.PB++; g.B++; } else { P.PS++; g.S++; } }
@@ -105,13 +105,27 @@ function endHalf(S) {
   S.lob[t] += [1, 2, 3].filter(b => S.bases[b]).length;
   if (S.lastCell[t] != null) S.cells[S.lastCell[t]].end = true;
   S.log.push({ kind: 'half', text: halfLabel(S.inning, S.half) + ' 종료 · 잔루 ' + [1, 2, 3].filter(b => S.bases[b]).length });
-  S.bases = [null, null, null, null]; S.outs = 0; S.count = { b: 0, s: 0 }; S.halfPA = 0; S.pseq = '';
+  S.bases = [null, null, null, null]; S.outs = 0; S.count = { b: 0, s: 0 }; S.halfPA = 0; S.pseq = ''; S.xo = 0; S.xoAt = {};
   if (S.half === 0) S.half = 1; else { S.half = 0; S.inning++; }
   newSeg(S);
   const n = S.half;
   S.col[n] = S.maxCol[n] + 1;
   S.colInn[n][S.col[n]] = S.inning;
   if (S.runs[n][S.inning - 1] == null) S.runs[n][S.inning - 1] = 0;
+}
+
+/* 실점·자책 (규칙 기반)
+   - 실점은 그 주자를 내보낸 투수(책임 투수)에게. 교체 뒤 들어온 주자가 득점해도 이전 투수 실점
+   - 구원 투수 타자의 야수선택으로 이전 투수의 주자가 아웃되면, 출루한 타자가 그 책임을 이어받음
+   - 실책·타격방해·낫아웃 포일로 출루한 주자, 실책·포일로 진루해 득점한 주자는 비자책
+   - 실책이 없었다면 3아웃이었을 시점 이후의 득점은 비자책(구원 투수는 등판 전 실책을 제외하고 셈) */
+const UNEARNED_REACH = ['E', 'KE', 'KPB', 'CI'];
+const XOUT = ['E', 'KE', 'KPB'];
+function chargeRun(S, f, r, effTeam) {
+  const idx = r.resp != null ? r.resp : S.pc[f], P = S.pit[f][idx];
+  P.R++;
+  const eff = idx === S.pc[f] ? effTeam - (S.xoAt[idx] || 0) : effTeam;
+  if (r.earned !== false && !r.aided && eff < 3) P.ER++;
 }
 
 function moveText(from, to) {
@@ -150,16 +164,16 @@ function applyPA(S, ev, game, idx) {
   if (d.e) S.errs[f]++;
   const label = String(s + 1), mv = ev.mv || {}, me = ev.me || {};
   const old = S.bases.slice(); S.bases = [null, null, null, null];
-  const noRun = !!ev.noRun, parts = [];
+  const noRun = !!ev.noRun, parts = [], eff0 = S.outs + S.xo, inhOut = [];
   const doRunner = b => {
     const r = old[b]; if (!r) return;
     const to = mv[b] != null ? mv[b] : b, rc = S.cells[r.cell];
     const tag = label + (me[b] ? 'E' : '');
-    if (me[b]) S.errs[f]++;
-    if (to === 'X') { S.outs++; rc.outNo = S.outs; rc.adv.push({ to: 'X', by: tag }); P.outs++; }
+    if (me[b]) { S.errs[f]++; r.aided = true; }
+    if (to === 'X') { S.outs++; rc.outNo = S.outs; rc.adv.push({ to: 'X', by: tag }); P.outs++; if (r.resp != null && r.resp !== S.pc[f]) inhOut.push(r); }
     else if (to === 4) {
       const a = { to: 4, by: tag }; rc.adv.push(a);
-      if (noRun) a.void = true; else { rc.scored = true; addRun(S, t); getBat(S, r.t, r.s).R++; P.R++; }
+      if (noRun) a.void = true; else { rc.scored = true; addRun(S, t); getBat(S, r.t, r.s).R++; chargeRun(S, f, r, eff0); }
     } else { if (to !== b) rc.adv.push({ to, by: tag }); S.bases[to] = r; }
     const m = moveText(b, to); if (m) parts.push(m + (me[b] ? '(실책)' : ''));
   };
@@ -169,14 +183,17 @@ function applyPA(S, ev, game, idx) {
     if (to === 'X') { S.outs++; cell.outNo = S.outs; P.outs++; }
     else {
       cell.reach = to;
-      if (to === 4) { if (noRun) cell.void = true; else { cell.scored = true; addRun(S, t); B.R++; P.R++; } }
-      else S.bases[to] = { t, s, cell: cell.id };
+      const br = { t, s, cell: cell.id, resp: S.pc[f], earned: !UNEARNED_REACH.includes(ev.code), aided: !!me[0] };
+      if (inhOut.length) br.resp = inhOut[0].resp; // 이전 투수 주자가 아웃되고 타자가 살면 책임 승계
+      if (to === 4) { if (noRun) cell.void = true; else { cell.scored = true; addRun(S, t); B.R++; chargeRun(S, f, br, eff0); } }
+      else S.bases[to] = br;
     }
     if (to !== d.b && !(to === 'X' && d.b === 0)) { const m = moveText(0, to); if (m) parts.push(m + (me[0] ? '(실책)' : '')); }
   };
   if (FLY_FIRST.includes(ev.code)) { doBatter(); [3, 2, 1].forEach(doRunner); }
   else { [3, 2, 1].forEach(doRunner); doBatter(); }
   const rbi = noRun ? 0 : (ev.rbi || 0); B.RBI += rbi; cell.rbi = rbi;
+  if (XOUT.includes(ev.code)) S.xo++;
   if (ev.code === 'HR') cell.text = (1 + [1, 2, 3].filter(b => old[b] && (mv[b] == null ? b : mv[b]) === 4).length) + cell.text;
   S.next[t] = (s + 1) % n;
   S.count = { b: 0, s: 0 }; S.halfPA++; S.pseq = '';
@@ -191,13 +208,14 @@ function applyPA(S, ev, game, idx) {
 function applyRun(S, ev, game, idx) {
   const t = S.half, f = 1 - t, d = RBY[ev.code], mv = ev.mv || {}, P = curP(S, f), nt = runNotation(ev.code, ev.fld);
   const old = S.bases.slice(); S.bases = [null, null, null, null];
-  const parts = [];
+  const parts = [], eff0 = S.outs + S.xo;
   if (d.e) S.errs[f]++;
   [3, 2, 1].forEach(b => {
     const r = old[b]; if (!r) return;
     const to = mv[b] != null ? mv[b] : b, rc = S.cells[r.cell];
+    if (to !== b && to !== 'X' && (ev.code === 'RE' || ev.code === 'PB')) r.aided = true;
     if (to === 'X') { S.outs++; rc.outNo = S.outs; rc.adv.push({ to: 'X', by: nt, code: ev.code }); P.outs++; if (ev.code === 'CS') getBat(S, r.t, r.s).CS++; }
-    else if (to === 4) { rc.adv.push({ to: 4, by: nt, code: ev.code }); rc.scored = true; addRun(S, t); getBat(S, r.t, r.s).R++; P.R++; if (ev.code === 'SB') getBat(S, r.t, r.s).SB++; }
+    else if (to === 4) { rc.adv.push({ to: 4, by: nt, code: ev.code }); rc.scored = true; addRun(S, t); getBat(S, r.t, r.s).R++; chargeRun(S, f, r, eff0); if (ev.code === 'SB') getBat(S, r.t, r.s).SB++; }
     else { if (to !== b) { rc.adv.push({ to, by: nt, code: ev.code }); if (ev.code === 'SB') getBat(S, r.t, r.s).SB++; } S.bases[to] = r; }
     const m = moveText(b, to); if (m) parts.push(m);
   });
@@ -235,6 +253,7 @@ function applyEvent(S, ev, game, idx) {
     case 'pc': {
       const prev = curP(S, ev.team);
       S.pit[ev.team].push(newP(ev)); S.pc[ev.team] = S.pit[ev.team].length - 1;
+      if (ev.team === 1 - S.half) S.xoAt[S.pc[ev.team]] = S.xo;
       if (ev.team === 1 - S.half) { const g = curSeg(S); if (!g.cells.length && !g.T) g.p = S.pc[ev.team]; else newSeg(S); }
       S.log.push({ kind: 'sub', i: idx, half: halfLabel(S.inning, S.half), sym: '투수', text: game.teams[ev.team].name + ' 투수 교체: ' + pLabel(prev) + ' → ' + pLabel(ev), memo: ev.memo || '' });
       break;
