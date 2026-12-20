@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#13703f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="야구 기록">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<title>야구 경기 기록</title>
+<meta name="claude:search" content="휴대폰으로 아마추어 야구 경기를 기록하는 온라인 기록지 앱. 초공·말공에 따라 공격 시트(타순별 타석 결과와 주루·타점 칸)와 수비 시트(이닝별로 투구마다 S·B·F를 쌓고 타순·결과를 적는 투수 기록)가 열리고 3아웃이면 자동으로 넘어간다. 오류 검사, 박스스코어, 용어집, 구글 시트용 복사를 지원한다. 스코어북, 투수 기록지, 야구 기록 프로그램.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1410);--ink:light-dark(#121a15,#e8f0eb);--mute:light-dark(#5b6a61,#9cb0a4);--field:light-dark(#13703f,#1b8a4f);--grass:light-dark(#1f8a4c,#17663b);--clay:light-dark(#c9783f,#a9612f);--red:light-dark(#d4322a,#ff5a4f);--line:light-dark(#dbe3de,#25352c);--soft:light-dark(#f1f6f2,#122019);--card:light-dark(#ffffff,#0f1b15);--warn:light-dark(#8a5300,#ffc56b);--warnbg:light-dark(#fff3d6,#2e2410);--err:light-dark(#b3261e,#ff8a80);--errbg:light-dark(#fde7e5,#2f1513);--info:light-dark(#0b5cad,#8cc4ff);--infobg:light-dark(#e6f0fb,#10233a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--clay);outline-offset:2px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:5.5em;margin-inline-start:-6em;white-space:normal;color:var(--mute);font-weight:400}.stack td:empty{display:none}}
+[hidden]{display:none!important}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+header{background:var(--field);color:#fff;padding:10px max(16px,4vw);display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header h1{font-size:20px;line-height:1.05;margin:0;font-weight:700}
+#gameTitle{font-size:14px;opacity:.9;flex:1}
+#sync{font-size:13px;background:rgba(255,255,255,.16);border-radius:99px;padding:3px 10px}
+nav{position:sticky;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--card);border-top:1px solid var(--line)}
+nav button{border:0;background:none;padding:10px 2px;min-height:52px;font-size:14px;color:var(--mute);font-weight:600}
+nav button[aria-current=true]{color:var(--field);box-shadow:inset 0 3px 0 var(--field)}
+main{padding:0 max(16px,4vw) 24px;max-width:1240px;margin:0 auto}
+.view{display:none}.view.on{display:block}
+h2{font-size:22px;line-height:1.1;margin:22px 0 10px}
+h3{font-size:16px;margin:18px 0 8px}
+.small{font-size:13px;color:var(--mute)}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:10px;min-height:44px;padding:8px 14px;font-weight:600}
+.btn.pri{background:var(--field);border-color:var(--field);color:#fff}
+.btn.red{background:var(--red);border-color:var(--red);color:#fff}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+table{border-collapse:collapse;width:100%}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
+th{font-size:13px;color:var(--mute);font-weight:600}
+td.l,th.l{text-align:left}
+</style>
+<header>
+  <h1>야구 경기 기록</h1>
+  <span id="gameTitle"></span>
+  <span id="sync">불러오는 중</span>
+</header>
+
+<main>
+<style>
+.strip{position:sticky;top:0;z-index:4;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:10px max(16px,4vw);margin:0 calc(-1*max(16px,4vw));background:var(--field);color:#fff}
+.strip.def{background:var(--clay)}
+.mode{font-weight:700;font-size:15px;background:rgba(0,0,0,.22);border-radius:8px;padding:3px 10px}
+#innLabel{font-size:26px;line-height:1.05;font-weight:700}
+.outs{display:flex;gap:5px;align-items:center}
+.outs i{width:16px;height:16px;border-radius:50%;border:2px solid #fff;display:inline-block}
+.outs i.on{background:#fff}
+#count{font-weight:600}
+#mini{width:46px;height:40px;flex:none}
+#score{margin-left:auto;font-weight:700;font-size:17px}
+#switchNote:not(:empty){margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--warnbg);color:var(--warn);font-weight:600}
+.recgrid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-top:10px}
+@media (min-width:1000px){.recgrid{grid-template-columns:minmax(0,1fr) 400px;grid-template-rows:auto 1fr;align-items:start}.dock{position:sticky;top:64px;grid-column:2;grid-row:1/span 2}#sheetCol,#sheetExtra{grid-column:1}}
+.sheetbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sheetbar .tg{margin:0}
+#liveTag{font-size:13px;color:var(--mute)}
+.sheetbox{overflow:auto;max-height:min(40vh,520px);border:2px solid var(--ink);border-radius:4px;margin-top:8px;background:var(--card)}
+@media (min-width:1000px){.sheetbox{max-height:calc(100vh - 190px)}}
+.ps{border-collapse:collapse;font-size:13px;width:max-content;min-width:100%}
+.ps th,.ps td{border:1px solid var(--line);padding:3px 5px;text-align:center;white-space:nowrap}
+.ps thead th{background:var(--soft);color:var(--ink);position:sticky;top:0;z-index:1}
+.ps td.nm{text-align:left;font-weight:600;background:var(--card);position:sticky;left:0;z-index:1;min-width:86px}
+.ps td.nm small{display:block;font-weight:400;color:var(--mute)}
+.ps td.r{min-width:70px;height:46px;font-size:15px;font-weight:700}
+.ps td.sd{min-width:44px;font-size:11px;color:var(--mute);line-height:1.25;position:relative;vertical-align:top;text-align:left}
+.ps td.sd .ck{color:var(--field);font-size:15px;font-weight:700}
+.ps td.sd .en{position:absolute;right:2px;bottom:0;color:var(--red);font-size:15px;font-weight:700}
+.ps td.nx{outline:3px solid var(--clay);outline-offset:-3px;background:light-dark(#fff6ee,#2a1a0e)}
+.ps td.tot{font-size:12px;text-align:left;min-width:110px;white-space:normal}
+.ps td.memo{font-size:12px;text-align:left;min-width:120px;max-width:220px;white-space:normal;color:var(--info)}
+.ps td.dc{min-width:84px;padding:0;vertical-align:top}
+.dc .tp{display:flex;justify-content:space-between;padding:3px 5px;min-height:24px;font-weight:600;letter-spacing:1px}
+.dc .tp .ck{color:var(--field)}
+.dc .bt{display:grid;grid-template-columns:22px minmax(0,1fr);border-top:1px solid var(--line);font-size:13px}
+.dc .bt span{padding:2px 3px}
+.dc .bt span:first-child{border-right:1px solid var(--line);color:var(--mute)}
+.dc .bt span:last-child{font-weight:700}
+.ps td.st{font-size:12px;min-width:34px}
+.ps tr.sum td{font-weight:700;background:var(--soft)}
+.ps input{width:48px;min-height:32px;font-size:16px;border:1px solid var(--line);border-radius:6px;text-align:center;background:var(--card)}
+.dnote{width:100%;min-height:70px;margin-top:6px;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--card)}
+.dock{border:1px solid var(--line);border-radius:14px;padding:12px;background:var(--card)}
+#now{font-size:15px}
+#now b{font-size:18px}
+#now .seq{font-size:24px;font-weight:700;letter-spacing:3px;margin-top:2px;min-height:32px}
+#now .seq em{font-style:normal;font-size:14px;color:var(--mute);letter-spacing:0;margin-left:8px}
+.pitch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.pitch button{min-height:64px;border-radius:12px;border:1px solid var(--line);background:var(--soft);display:flex;flex-direction:column;align-items:center;justify-content:center}
+.pitch button b{font-size:26px;line-height:1}
+.pitch button span{font-size:13px;color:var(--mute)}
+.pitch button[data-p=S] b{color:var(--red)}
+.pitch button[data-p=B] b{color:var(--field)}
+.grp{margin-top:12px}
+.grp h3{margin:0 0 6px;font-size:13px;color:var(--mute)}
+.pad{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:6px}
+.pad button{min-height:54px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:5px 3px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
+.pad button b{font-size:17px;line-height:1.1}
+.pad button span{font-size:12px;color:var(--mute);line-height:1.2;text-align:center}
+.pad.hit button b{color:var(--field)}
+.pad.so button b{color:var(--red)}
+.pad button:disabled{opacity:.35}
+.acts{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px;margin-top:14px}
+.banner{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--warnbg);color:var(--warn);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.banner b{flex:1}
+.empty{padding:40px 0;text-align:center}
+.empty p{color:var(--mute)}
+.tg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:6px 0 10px}
+.tg button{border:0;background:var(--card);min-height:44px;padding:6px 14px;font-weight:600}
+.tg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.lsc{font-size:13px;margin-top:10px}
+.tm{display:flex;align-items:center;gap:6px}.tm select{flex:1}
+.ps td.subc{background:light-dark(#fff3e6,#2a1d12)}
+.ps td.sub1{border-left:4px solid var(--clay)}
+.ps .sl{display:block;font-size:11px;font-weight:700;color:var(--clay);line-height:1.2;margin-bottom:2px}
+.ps .prl{color:var(--clay);font-weight:700}
+.ps td.nm small.subn{color:var(--clay);font-weight:600}
+.xpbox{position:fixed;left:-30000px;top:0;width:max-content;color-scheme:light;background:#fff;color:#121a15;padding:28px;font:15px/1.45 "IBM Plex Sans KR",system-ui,sans-serif}
+.xpbox .ps{min-width:0;margin-bottom:14px;font-size:15px}
+.xpbox .ps td.nm,.xpbox .ps thead th{position:static}
+.xpbox h3{margin:16px 0 8px}
+.xph{display:flex;flex-direction:column;gap:2px;margin-bottom:12px}
+.xph b{font-size:24px}.xph span{color:#5b6a61}
+.xpn{max-width:900px;white-space:pre-wrap}
+.xpprev img{display:block;max-width:100%;margin-top:8px;border:1px solid var(--line);border-radius:8px}
+#dxd summary{cursor:pointer;font-weight:700;min-height:40px;display:flex;align-items:center;font-size:15px}
+#dxd h3:first-of-type{margin-top:4px}
+/* 태블릿(아이패드): 기록 화면을 한 화면에 고정, 시트와 입력판이 각자 스크롤 */
+@media (min-width:768px) and (min-height:600px){
+  body.fit{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+  body.fit main{flex:1;min-height:0;width:100%;padding-bottom:10px;display:flex;flex-direction:column}
+  body.fit #v-rec.on,body.fit #recMain{flex:1;min-height:0;display:flex;flex-direction:column}
+  body.fit .strip{position:static}
+  body.fit .recgrid{flex:1;min-height:0;display:grid;gap:12px;margin-top:8px;align-items:stretch}
+  body.fit #sheetCol{display:flex;flex-direction:column;min-height:0}
+  body.fit .sheetbox{flex:1;max-height:none;min-height:0}
+  body.fit #sheetExtra{overflow:auto;min-height:0}
+  body.fit #sheetExtra:empty{display:none}
+  body.fit .dock{min-height:0;position:static;overflow:hidden;display:grid;grid-template-rows:auto auto minmax(0,1fr);align-content:start}
+  body.fit #pads{overflow:auto;min-height:0;padding-bottom:6px}
+  body.fit nav{position:static}
+  .ps{font-size:14px}
+  .ps td.r{min-width:80px;height:52px;font-size:16px}
+  .ps td.dc{min-width:92px}
+  .dc .tp{min-height:28px;font-size:15px}
+  .pad button{min-height:60px}
+  .pad button b{font-size:19px}
+  .pitch button{min-height:72px}
+}
+/* 세로: 위 시트, 아래 입력판(왼쪽 투구·버튼, 오른쪽 결과) */
+@media (min-width:768px) and (max-width:1099px) and (min-height:600px){
+  body.fit .recgrid{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto minmax(0,1.05fr)}
+  body.fit #sheetCol{grid-row:1}body.fit #sheetExtra{grid-row:2;max-height:20vh}body.fit .dock{grid-row:3}
+  body.fit .dock{grid-template-columns:minmax(0,.85fr) minmax(0,1.3fr);grid-template-rows:auto auto minmax(0,1fr);column-gap:14px}
+  body.fit #now{grid-column:1;grid-row:1}body.fit #pitchRow{grid-column:1;grid-row:2}body.fit .dock .acts{grid-column:1;grid-row:3;align-content:start}
+  body.fit #pads{grid-column:2;grid-row:1/span 3}
+  body.fit #pads .grp:first-child{margin-top:0}
+}
+/* 가로: 왼쪽 시트, 오른쪽 입력판 */
+@media (min-width:1100px) and (min-height:600px){
+  body.fit .recgrid{grid-template-columns:minmax(0,1fr) 400px;grid-template-rows:minmax(0,1fr) auto}
+  body.fit #sheetCol{grid-column:1;grid-row:1}body.fit #sheetExtra{grid-column:1;grid-row:2;max-height:28vh}
+  body.fit .dock{grid-column:2;grid-row:1/span 2;overflow:auto;display:block}
+  body.fit #pads{overflow:visible}
+}
+.lsc td.cur{box-shadow:inset 0 -3px 0 var(--clay)}
+</style>
+<section class="view on" id="v-rec">
+  <div id="recEmpty" class="empty" hidden><h2>아직 열린 경기가 없습니다</h2><p>경기 탭에서 날짜·초공/말공·상대 팀을 넣고 시작하거나, 예시 경기로 먼저 체험해 보세요.</p><div class="row" style="justify-content:center"><button class="btn pri" id="goNew">새 경기 만들기</button><button class="btn" id="goDemo">예시 경기로 체험</button></div></div>
+  <div id="recMain">
+    <div class="strip" id="strip">
+      <span class="mode" id="mode">공격</span>
+      <b id="innLabel">1회초</b>
+      <span class="outs" id="outs" aria-label="아웃"></span>
+      <span id="count"></span>
+      <svg id="mini" viewBox="0 0 46 40" aria-label="주자"></svg>
+      <span id="score"></span>
+    </div>
+    <div id="switchNote" role="status"></div>
+    <div class="recgrid">
+      <div id="sheetCol">
+        <div class="sheetbar"><div class="tg" id="sheetTab"></div><span id="liveTag"></span></div>
+        <div class="sheetbox" id="liveSheet"></div>
+      </div>
+      <div class="dock">
+        <div id="now"></div>
+        <div class="pitch" id="pitchRow">
+          <button data-p="S"><b>S</b><span>스트라이크</span></button>
+          <button data-p="B"><b>B</b><span>볼</span></button>
+          <button data-p="F"><b>F</b><span>파울</span></button>
+        </div>
+        <div id="pads"></div>
+        <div class="acts">
+          <button class="btn" id="bUndo">되돌리기</button>
+          <button class="btn" id="bRedo" hidden>다시 적용</button>
+          <button class="btn" id="bMemo">메모</button>
+          <button class="btn" id="bBatter">타자 바꾸기</button>
+          <button class="btn" id="bLu">라인업</button>
+          <button class="btn" id="bSub">선수 교체</button>
+          <button class="btn" id="bPc">투수 교체</button>
+          <button class="btn" id="bEnd">경기 종료</button>
+        </div>
+      </div>
+      <div id="sheetExtra"></div>
+    </div>
+  </div>
+</section>
+
+<style>
+#box .scroll{margin-bottom:6px}
+#box td.l{min-width:110px}
+.exp{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin-top:8px}
+</style>
+<section class="view" id="v-box">
+  <h2>박스스코어</h2>
+  <div id="box"></div>
+  <h3>내보내기</h3>
+  <p class="small">이미지·엑셀은 표 모양 그대로 저장됩니다. 복사 버튼으로 구글 시트에 붙여 넣으면 칸이 그대로 나뉩니다.</p>
+  <div class="exp">
+    <button class="btn pri" id="bXp">이미지 · 엑셀로 저장</button>
+    <button class="btn" data-x="off">공격 시트 복사</button>
+    <button class="btn" data-x="def">수비 시트 복사</button>
+    <button class="btn" data-x="bat">타자 기록 복사</button>
+    <button class="btn" data-x="pit">투수 기록 복사</button>
+    <button class="btn" data-x="log">플레이 로그 복사</button>
+    <button class="btn" data-x="json">경기 보내기 (백업 복사)</button>
+    <button class="btn dl" data-x="csv" hidden>타자 기록 CSV 저장</button>
+    <button class="btn dl" data-x="jsonf" hidden>백업 파일 저장</button>
+  </div>
+</section>
+
+<style>
+.lg{list-style:none;padding:0;margin:0}
+.lg li{display:grid;grid-template-columns:72px minmax(0,1fr);gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.lg li.half{display:block;font-weight:700;color:var(--field);border-bottom:2px solid var(--field);padding-top:16px}
+.lg .s{font-weight:700;font-size:15px}
+.lg .mm{display:block;color:var(--info);font-size:14px;margin-top:2px}
+.lg .ed{border:0;background:none;color:var(--mute);font-size:13px;padding:4px 0;text-decoration:underline}
+</style>
+<section class="view" id="v-log">
+  <h2>플레이 로그</h2>
+  <ul class="lg" id="log"></ul>
+</section>
+
+<style>
+#gl td{white-space:normal;text-align:left;vertical-align:top}
+#gl td:first-child{font-weight:700;white-space:nowrap}
+.rules{padding-left:20px}
+.rules li{margin:4px 0}
+.posg{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px}
+.posg div{background:var(--soft);border-radius:8px;padding:6px 10px}
+.posg b{color:var(--field);margin-right:6px}
+</style>
+<section class="view" id="v-gloss">
+  <h2>기록 용어집</h2>
+  <p class="small">버튼마다 기호와 이름이 함께 적혀 있고, 여기 표가 기록 매뉴얼 역할을 합니다. 팀 매뉴얼과 기호가 다르면 engine.js의 표만 바꾸면 됩니다.</p>
+  <h3>수비 번호</h3>
+  <div class="posg" id="posg"></div>
+  <h3>타자 결과</h3>
+  <div class="scroll"><table class="stack" id="gl"></table></div>
+  <h3>주자 플레이(타석 도중)</h3>
+  <div class="scroll"><table class="stack" id="gl2"></table></div>
+  <h3>투구 기록(수비 시트)</h3>
+  <ul class="rules">
+    <li>공마다 S(스트라이크) · B(볼) · F(파울)을 누릅니다. 수비 시트 위 칸에 종이와 같은 순서로 쌓입니다.</li>
+    <li>타석 결과가 나온 마지막 공은 S·B를 누르지 않고 결과 버튼(H, K, G.O 등)을 누릅니다. 아래 작은 칸에 타순과 결과가 들어갑니다.</li>
+    <li>볼 3개에서 B를 누르면 볼넷, 스트라이크 2개에서 S를 누르면 삼진 종류 선택이 바로 뜹니다.</li>
+    <li>집계: T는 결과구를 포함한 모든 투구. 결과구는 볼넷·사구면 B, 나머지는 S로 셉니다(고의4구는 투구 없음). 4사구 = 볼넷+고의4구+사구.</li>
+  </ul>
+  <h3>프로그램이 알아서 하는 것</h3>
+  <ul class="rules">
+    <li>다음 타자 순서, 이닝 교대, 아웃 카운트, 볼카운트 초기화</li>
+    <li>기록지 칸 위치: 새 이닝은 직전에 쓴 열의 다음 열부터, 타자일순이면 다음 열로 넘어감</li>
+    <li>주자 진루 기본값 제안(볼넷은 밀려나는 주자만, 2루타는 모두 두 베이스 등)과 진루시킨 타자 타순 표기</li>
+    <li>타점 자동 계산(병살·실책·낫아웃 출루 때는 0), 득점·안타·실책·잔루 집계</li>
+    <li>3번째 아웃이 타자주자나 포스아웃이면 같은 플레이의 득점 자동 불인정</li>
+  </ul>
+  <h3>저장을 막는 오류</h3>
+  <ul class="rules" id="errList"></ul>
+</section>
+
+<style>
+.gl{list-style:none;padding:0;margin:0}
+.gl li{display:flex;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.gl li .t{flex:1}
+.gl li .t b{display:block}
+.gl li.cur{box-shadow:inset 4px 0 0 var(--field);padding-left:10px}
+form.ng{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+form.ng label{display:flex;flex-direction:column;gap:4px;font-size:14px;font-weight:600}
+form.ng input,form.ng select,form.ng textarea,.sh input,.sh select,.sh textarea{font-size:16px;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--card);min-height:44px}
+form.ng textarea{min-height:230px;font-family:inherit}
+form.ng .wide{grid-column:1/-1}
+form.ng .ck{flex-direction:row;align-items:center;gap:8px}
+form.ng .ck input{min-height:auto;width:20px;height:20px}
+.lu{width:100%;border-collapse:collapse;margin-top:6px}
+.lu th{font-size:13px;color:var(--mute);text-align:left;padding:4px}
+.lu td{padding:3px 4px;border-bottom:1px solid var(--line)}
+.lu td:first-child{width:44px;font-weight:700;color:var(--field);text-align:center}
+.lu td:nth-child(2){width:86px}.lu td:nth-child(4){width:84px}
+.lu input,.lu select{width:100%;font-size:16px;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--card);min-height:44px}
+.lu tr.subr td:first-child{color:var(--clay);font-size:13px}
+.lu td.ac{width:64px}.lu td.ac .btn{min-height:40px;padding:4px 10px}
+.lu .used{font-size:12px;color:var(--mute)}
+.luw{grid-column:1/-1}
+.luw h3{margin:6px 0 0}
+#luWarn{color:var(--warn);font-size:14px;min-height:20px}
+.lu tr.prow td{border-top:2px solid var(--ink);background:var(--soft)}
+.lu tr.prow td:first-child{color:var(--red);font-size:13px}
+.lu input[readonly]{background:var(--soft);color:var(--mute)}
+</style>
+<section class="view" id="v-games">
+  <h2>경기 목록</h2>
+  <p class="small" id="storeNote"></p>
+  <ul class="gl" id="games"></ul>
+  <div class="row" style="margin-top:12px">
+    <button class="btn" id="bDemo">예시 경기로 체험</button>
+    <button class="btn" id="bImport">백업 불러오기</button>
+    <button class="btn" id="bReload">목록 새로고침</button>
+  </div>
+  <h2>새 경기</h2>
+  <form class="ng" id="ng">
+    <label>날짜<input type="date" id="ngDate" required></label>
+    <label>시작 시각<span class="tm"><select id="ngHH" aria-label="시"><option value="">시</option><option>06</option><option>07</option><option>08</option><option>09</option><option>10</option><option>11</option><option>12</option><option>13</option><option>14</option><option>15</option><option>16</option><option>17</option><option>18</option><option>19</option><option>20</option><option>21</option><option>22</option><option>23</option><option>00</option><option>01</option><option>02</option><option>03</option><option>04</option><option>05</option></select><span>:</span><select id="ngMM" aria-label="분"><option value="">분</option><option>00</option><option>05</option><option>10</option><option>15</option><option>20</option><option>25</option><option>30</option><option>35</option><option>40</option><option>45</option><option>50</option><option>55</option></select></span></label>
+    <label>개요(대회·라운드)<input id="ngLeague" placeholder="예: SBC 4강"></label>
+    <label>상대 팀<input id="ngThem" placeholder="상대 팀 이름" required></label>
+    <label>우리 공격<select id="ngHome"><option value="0">초공 (먼저 공격 → 공격 시트로 시작)</option><option value="1">말공 (먼저 수비 → 수비 시트로 시작)</option></select></label>
+    <label>우리 팀<input id="ngUs" value="클래스"></label>
+    <label>상대 타순 인원<input type="number" id="ngOppN" min="7" max="15" value="9"></label>
+    <div class="luw">
+      <h3>우리 라인업</h3>
+      <p class="small" style="margin:2px 0 0">지명타자가 없으면 타순에 P를 지정하세요. 투수 칸이 그 선수로 채워지고 잠깁니다. 지명타자(DH)를 쓰면 타순에는 DH를, 투수는 아래 투수 칸에 따로 적습니다.</p>
+      <table class="lu"><thead><tr><th>타순</th><th>포지션</th><th>이름</th><th>등번호</th></tr></thead><tbody id="luBody"></tbody></table>
+      <h3 style="margin-top:14px">SUB (후보)</h3>
+      <table class="lu"><thead><tr><th></th><th>포지션</th><th>이름</th><th>등번호</th></tr></thead><tbody id="subBody"></tbody></table>
+      <div class="row" style="margin-top:8px"><button type="button" class="btn" id="subAdd">SUB 줄 추가</button><span id="luWarn"></span></div>
+    </div>
+    <label class="ck"><input type="checkbox" id="ngTrackDef" checked>수비 때 투구마다 S·B·F 기록</label>
+    <label class="ck"><input type="checkbox" id="ngTrackOff">공격 때도 투구 기록</label>
+    <label class="ck"><input type="checkbox" id="ngQuick" checked>주자 없을 때 결과 바로 저장</label>
+    <div class="row wide"><button type="button" class="btn" id="ngLast">지난 경기 라인업 불러오기</button><button class="btn pri">경기 시작</button></div>
+  </form>
+</section>
+</main>
+
+<nav id="nav">
+  <button data-v="rec" aria-current="true">기록</button>
+  <button data-v="box">박스</button>
+  <button data-v="log">로그</button>
+  <button data-v="gloss">용어집</button>
+  <button data-v="games">경기</button>
+</nav>
+
+<style>
+#scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20;display:none}
+#scrim.on{display:block}
+.sh{position:fixed;left:0;right:0;bottom:0;z-index:21;background:var(--card);border-radius:18px 18px 0 0;max-height:92%;overflow:auto;padding:16px max(16px,4vw) 20px;display:none;max-width:760px;margin:0 auto;box-shadow:0 -10px 40px rgba(0,0,0,.25)}
+.sh.on{display:block}
+.sh h2{margin:0 0 4px;font-size:22px}
+.sh .sub{color:var(--mute);font-size:14px;margin-bottom:8px}
+.sec{margin-top:14px}
+.sec>b{display:block;font-size:14px;margin-bottom:6px}
+.fp{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.fp button{min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1}
+.fp button b{font-size:18px}.fp button span{font-size:12px;color:var(--mute)}
+.fp button[aria-pressed=true]{background:var(--field);color:#fff;border-color:var(--field)}
+.fp button[aria-pressed=true] span{color:#e5f5eb}
+.fv{font-size:24px;font-weight:700;min-height:34px;margin-top:6px;display:flex;gap:10px;align-items:center}
+.rr{display:grid;grid-template-columns:92px minmax(0,1fr);gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.rr .who{font-size:14px;line-height:1.25}
+.rr .who b{display:block;font-size:15px}
+.chips{display:flex;gap:5px;flex-wrap:wrap}
+@media (max-width:520px){.rr{grid-template-columns:minmax(0,1fr)}.rr .who{display:flex;gap:8px;align-items:baseline}.chips button{min-width:44px;padding:4px 10px}}
+.chips button{min-height:44px;min-width:48px;border-radius:99px;border:1px solid var(--line);background:var(--card);padding:4px 12px;font-weight:600}
+.chips button[aria-pressed=true]{background:var(--field);color:#fff;border-color:var(--field)}
+.chips button.x[aria-pressed=true]{background:var(--red);border-color:var(--red)}
+.chips button.e{border-style:dashed}
+.chips button.e[aria-pressed=true]{background:var(--clay);border-color:var(--clay);border-style:solid}
+.chips button:disabled{opacity:.3}
+.step{display:flex;align-items:center;gap:10px}
+.step button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);font-size:20px}
+.step output{font-size:22px;font-weight:700;min-width:28px;text-align:center}
+.chk div{padding:8px 10px;border-radius:10px;margin-top:6px;font-size:14px}
+.chk .E{background:var(--errbg);color:var(--err)}
+.chk .W{background:var(--warnbg);color:var(--warn)}
+.chk .I{background:var(--infobg);color:var(--info)}
+.sh textarea{width:100%;min-height:70px}
+.sh input,.sh select{width:100%}
+.foot{display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-top:16px;position:sticky;bottom:-20px;background:var(--card);padding:10px 0}
+.sl{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+.sl button{min-height:48px;text-align:left;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:6px 10px}
+.sl button[aria-pressed=true]{border:2px solid var(--field);background:var(--soft)}
+#toast{position:fixed;left:50%;top:12px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;z-index:30;display:none;max-width:92vw;font-size:15px;align-items:center;gap:12px}
+#toast.on{display:flex}
+#toast button{background:none;border:0;color:var(--bg);text-decoration:underline;font-weight:700;min-height:36px}
+</style>
+<div id="scrim"></div>
+<div class="sh" id="sh" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="shT"><h2 id="shT"></h2><div class="sub" id="shS"></div><div id="shB"></div></div>
+<div id="toast" role="status"><span id="toastT"></span><button id="toastU" hidden>되돌리기</button></div>
+
+<script src="engine.js"></script>
+<script src="app.js"></script>
+<script>
+if ('serviceWorker' in navigator && !(window.claude && window.claude.use)) {
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+</script>
+</body>
+</html>

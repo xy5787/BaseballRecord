@@ -1,0 +1,373 @@
+/* 야구 기록 엔진: 이벤트 로그 → 경기 상태 재생, 자동 검사, 통계
+   기호·명칭을 팀 매뉴얼에 맞추려면 CODES / RUNS 표만 고치면 됩니다. */
+(function (root) {
+'use strict';
+
+const POS = ['', '투수', '포수', '1루수', '2루수', '3루수', '유격수', '좌익수', '중견수', '우익수'];
+
+/* cat: hit 안타 / reach 출루 / so 삼진류 / out 아웃
+   b: 타자 기본 도착(0=아웃) · ab 타수 포함 · fld: dir(방향 선택) one(수비 1명) seq(수비 순서) */
+const CODES = [
+  { c: '1B', sym: 'H', ko: '안타(1루타)', cat: 'hit', b: 1, ab: 1, h: 1, fld: 'dir', desc: '안타로 1루까지. 타구 방향은 선택', ex: 'H, H(8)' },
+  { c: '2B', sym: '2H', ko: '2루타', cat: 'hit', b: 2, ab: 1, h: 1, fld: 'dir', desc: '안타로 2루까지', ex: '2H, 2H(7)' },
+  { c: '3B', sym: '3H', ko: '3루타', cat: 'hit', b: 3, ab: 1, h: 1, fld: 'dir', desc: '안타로 3루까지', ex: '3H' },
+  { c: 'HR', ko: '홈런', cat: 'hit', b: 4, ab: 1, h: 1, fld: 'dir', desc: '타자·주자 전원 득점. 앞 숫자는 득점 수(자동)', ex: '1HR, 2HR' },
+  { c: 'BB', ko: '볼넷', cat: 'reach', b: 1, ab: 0, force: 1, desc: '볼 4개. 밀려나는 주자만 한 베이스 진루. 타수 제외', ex: 'BB' },
+  { c: 'IBB', ko: '고의4구', cat: 'reach', b: 1, ab: 0, force: 1, desc: '자동 고의4구 포함. 타수 제외', ex: 'IBB' },
+  { c: 'HBP', ko: '몸에 맞는 공', cat: 'reach', b: 1, ab: 0, force: 1, desc: '사구. 타수 제외', ex: 'HBP' },
+  { c: 'E', ko: '실책 출루', cat: 'reach', b: 1, ab: 1, e: 1, fld: 'one', desc: '수비 실책으로 출루. 실책한 수비 번호를 붙임. 타수 포함, 안타 아님', ex: 'E(6) = 유격수 실책' },
+  { c: 'FC', sym: 'F.C', ko: '야수선택', cat: 'reach', b: 1, ab: 1, fld: 'seq', desc: '수비가 다른 주자를 노리는 사이 타자 출루. 타수 포함, 안타 아님', ex: 'F.C(6→4) = 1루 주자 2루 포스아웃' },
+  { c: 'CI', ko: '타격방해 출루', cat: 'reach', b: 1, ab: 0, e: 1, force: 1, desc: '포수 미트 등에 배트가 닿음. 타수 제외, 포수 실책 1', ex: 'CI' },
+  { c: 'KWP', sym: 'K-WP', ko: '낫아웃 생존(폭투)', cat: 'so', b: 1, ab: 1, so: 1, nao: 1, desc: '3스트라이크 공이 폭투 → 타자 1루 생존. 삼진은 기록됨', ex: 'K-WP' },
+  { c: 'KPB', sym: 'K-PB', ko: '낫아웃 생존(포일)', cat: 'so', b: 1, ab: 1, so: 1, nao: 1, desc: '3스트라이크 공을 포수가 놓침(포일) → 1루 생존', ex: 'K-PB' },
+  { c: 'KE', sym: 'K-E', ko: '낫아웃 생존(실책)', cat: 'so', b: 1, ab: 1, so: 1, nao: 1, e: 1, fld: 'one', desc: '낫아웃 후 송구·포구 실책으로 생존. 실책 수비 번호를 붙임', ex: 'K-E(2)' },
+  { c: 'K', ko: '헛스윙 삼진', cat: 'so', b: 0, ab: 1, so: 1, desc: '헛스윙 또는 파울팁 3스트라이크', ex: 'K' },
+  { c: 'KL', sym: 'ꓘ', ko: '루킹 삼진', cat: 'so', b: 0, ab: 1, so: 1, desc: '서서 3스트라이크(거꾸로 K)', ex: 'ꓘ' },
+  { c: 'KO', sym: 'K(2→3)', ko: '낫아웃 아웃', cat: 'so', b: 0, ab: 1, so: 1, nao: 1, fld: 'seq', dflt: '2-3', desc: '낫아웃 상황에서 포수가 1루 송구 등으로 아웃', ex: 'K(2→3)' },
+  { c: 'GO', sym: 'G.O', ko: '땅볼 아웃', cat: 'out', b: 0, ab: 1, fld: 'seq', desc: '공을 처리한 순서대로 수비 번호', ex: 'G.O(6→3), G.O(3)' },
+  { c: 'FO', sym: 'F.O', ko: '뜬공 아웃', cat: 'out', b: 0, ab: 1, fld: 'one', desc: '플라이 아웃. 잡은 수비 번호', ex: 'F.O(8)' },
+  { c: 'LO', sym: 'L.O', ko: '직선타 아웃', cat: 'out', b: 0, ab: 1, fld: 'one', desc: '라인드라이브 아웃', ex: 'L.O(6)' },
+  { c: 'FF', sym: 'F.F', ko: '파울 뜬공 아웃', cat: 'out', b: 0, ab: 1, fld: 'one', desc: '파울 지역 플라이 아웃', ex: 'F.F(2)' },
+  { c: 'IFF', sym: 'IF', ko: '인필드 플라이', cat: 'out', b: 0, ab: 1, fld: 'one', desc: '무사·1사, 1·2루 또는 만루에서 선언되는 내야 뜬공', ex: 'IF(6)' },
+  { c: 'SH', ko: '희생번트', cat: 'out', b: 0, ab: 0, sac: 1, fld: 'seq', desc: '번트로 주자를 보내고 타자 아웃. 타수 제외', ex: 'SH(1→3)' },
+  { c: 'SF', ko: '희생플라이', cat: 'out', b: 0, ab: 0, sac: 1, fld: 'one', desc: '뜬공 아웃 후 3루 주자 득점. 타수 제외', ex: 'SF(8)' },
+  { c: 'DP', ko: '병살', cat: 'out', b: 0, ab: 1, fld: 'seq', desc: '한 플레이에 아웃 2개', ex: 'DP(6→4→3)' },
+  { c: 'TP', ko: '삼중살', cat: 'out', b: 0, ab: 1, fld: 'seq', desc: '한 플레이에 아웃 3개', ex: 'TP(5→4→3)' },
+];
+const BY = {};
+CODES.forEach(d => { d.sym = d.sym || d.c; BY[d.c] = d; });
+
+/* 타석 중(타자 결과와 무관) 주자 플레이 */
+const RUNS = [
+  { c: 'SB', ko: '도루', def: 'lead', desc: '주자가 투구 사이에 다음 베이스 진루' },
+  { c: 'CS', ko: '도루 실패', def: 'leadOut', fld: 'seq', desc: '도루 시도 중 아웃' },
+  { c: 'WP', ko: '폭투', def: 'all', desc: '투수의 폭투로 주자 진루' },
+  { c: 'PB', ko: '포일', def: 'all', desc: '포수가 잡을 수 있는 공을 놓쳐 주자 진루' },
+  { c: 'BK', ko: '보크', def: 'all', must: 1, desc: '투수 반칙. 모든 주자 한 베이스 진루' },
+  { c: 'PO', sym: 'P.O', ko: '견제사', def: 'leadOut', fld: 'seq', desc: '견제구로 주자 아웃' },
+  { c: 'RE', sym: 'E', ko: '실책 진루', def: 'lead', e: 1, fld: 'one', desc: '수비 실책으로 주자 진루' },
+  { c: 'OA', sym: 'OA', ko: '기타 진루·아웃', def: 'lead', desc: '무관심 진루, 주루사, 귀루 아웃 등' },
+];
+const RBY = {};
+RUNS.forEach(d => { d.sym = d.sym || d.c; RBY[d.c] = d; });
+
+const FLY_FIRST = ['FO', 'LO', 'FF', 'IFF', 'SF'];
+const BASE = ['타자', '1루', '2루', '3루', '홈'];
+
+const arrow = f => String(f || '').replace(/-/g, '→');
+function notation(code, f) {
+  const d = BY[code]; f = (f || '').trim();
+  if (code === 'KO') return 'K(' + arrow(f || '2-3') + ')';
+  if (code === 'KE') return 'K-E' + (f ? '(' + f + ')' : '');
+  return f ? d.sym + '(' + arrow(f) + ')' : d.sym;
+}
+function runNotation(code, f) { const d = RBY[code]; f = (f || '').trim(); return f ? d.sym + '(' + arrow(f) + ')' : d.sym; }
+function tracked(game, t) { const m = game.meta || {}, us = game.us || 0; return t === us ? !!m.trackOff : (m.trackDef != null ? !!m.trackDef : !!m.track); }
+
+function halfLabel(inn, half) { return inn + '회' + (half ? '말' : '초'); }
+
+function forcedBases(bases) { // 타자가 타자주자가 될 때 밀려나는 베이스
+  const f = {};
+  if (bases[1]) { f[1] = 1; if (bases[2]) { f[2] = 1; if (bases[3]) f[3] = 1; } }
+  return f;
+}
+
+function newState(game) {
+  const L = game.teams.map(tm => tm.lineup.map((p, i) => [Object.assign({}, p, { src: 'L' + i })]));
+  const S = {
+    inning: 1, half: 0, outs: 0, bases: [null, null, null, null], next: [0, 0],
+    runs: [[0], []], hits: [0, 0], errs: [0, 0], lob: [0, 0],
+    cells: [], grid: {}, col: [1, 0], maxCol: [0, 0], colInn: [{}, {}], lastCell: [null, null],
+    slots: L, pit: game.teams.map(tm => [newP(tm.pitcher)]), pc: [0, 0],
+    bat: {}, batKeys: [], count: { b: 0, s: 0 }, log: [], over: false, halfPA: 0, suggest: null, evCount: 0,
+    pseq: '', seg: [[], []], bb4: [0, 0], paN: {},
+  };
+  newSeg(S);
+  return S;
+}
+function newP(p) { p = p || {}; return { name: p.name || '투수', no: p.no || '', outs: 0, BF: 0, H: 0, HR: 0, BB: 0, HBP: 0, SO: 0, R: 0, NP: 0, PS: 0, PB: 0 }; }
+function newSeg(S) { const t = S.half, f = 1 - t; S.seg[t].push({ inn: S.inning, team: f, p: S.pc[f], cells: [], S: 0, B: 0, T: 0, BB: 0, K: 0, H: 0, R: 0 }); }
+function curSeg(S) { const a = S.seg[S.half]; return a[a.length - 1]; }
+function pitch(S, kind) { const P = curP(S, 1 - S.half), g = curSeg(S); P.NP++; g.T++; if (kind === 'B') { P.PB++; g.B++; } else { P.PS++; g.S++; } }
+function cur(S, t, s) { const a = S.slots[t][s]; return a[a.length - 1]; }
+function pLabel(p) { return (p.name || '?') + (p.no !== '' && p.no != null ? ' #' + p.no : ''); }
+function getBat(S, t, s) {
+  const p = cur(S, t, s), k = t + '|' + s + '|' + p.name + '|' + p.no;
+  if (!S.bat[k]) { S.bat[k] = { t, s, name: p.name, no: p.no, pos: p.pos || '', PA: 0, AB: 0, R: 0, H: 0, D: 0, T: 0, HR: 0, RBI: 0, BB: 0, HBP: 0, SO: 0, SB: 0, CS: 0, SAC: 0 }; S.batKeys.push(k); }
+  return S.bat[k];
+}
+function curP(S, f) { return S.pit[f][S.pc[f]]; }
+function addRun(S, t) { const i = S.inning - 1; S.runs[t][i] = (S.runs[t][i] || 0) + 1; curSeg(S).R++; }
+function total(a) { return a.reduce((x, y) => x + (y || 0), 0); }
+
+function endHalf(S) {
+  const t = S.half;
+  S.lob[t] += [1, 2, 3].filter(b => S.bases[b]).length;
+  if (S.lastCell[t] != null) S.cells[S.lastCell[t]].end = true;
+  S.log.push({ kind: 'half', text: halfLabel(S.inning, S.half) + ' 종료 · 잔루 ' + [1, 2, 3].filter(b => S.bases[b]).length });
+  S.bases = [null, null, null, null]; S.outs = 0; S.count = { b: 0, s: 0 }; S.halfPA = 0; S.pseq = '';
+  if (S.half === 0) S.half = 1; else { S.half = 0; S.inning++; }
+  newSeg(S);
+  const n = S.half;
+  S.col[n] = S.maxCol[n] + 1;
+  S.colInn[n][S.col[n]] = S.inning;
+  if (S.runs[n][S.inning - 1] == null) S.runs[n][S.inning - 1] = 0;
+}
+
+function moveText(from, to) {
+  const who = from === 0 ? '타자' : BASE[from] + ' 주자';
+  if (to === 'X') return who + ' 아웃';
+  if (to === 4) return who + ' 홈인';
+  if (to === from) return null;
+  return who + ' → ' + BASE[to];
+}
+
+function applyPA(S, ev, game, idx) {
+  const t = S.half, f = 1 - t, d = BY[ev.code];
+  const n = S.slots[t].length;
+  const s = ev.slot != null ? ev.slot : S.next[t];
+  let col = S.col[t];
+  if (S.grid[t + ':' + s + ':' + col] != null) { col = ++S.col[t]; S.colInn[t][col] = S.inning; }
+  S.colInn[t][col] = S.colInn[t][col] || S.inning;
+  S.maxCol[t] = Math.max(S.maxCol[t], col);
+  const p = cur(S, t, s);
+  const pk = t + ':' + s; S.paN[pk] = (S.paN[pk] || 0) + 1;
+  const tr = tracked(game, t), last = ev.code === 'IBB' ? '' : (['BB', 'HBP'].includes(ev.code) ? 'B' : 'S');
+  const cell = { id: S.cells.length, t, s, col, pa: S.paN[pk], inn: S.inning, code: ev.code, text: notation(ev.code, ev.fld), adv: [], scored: false, outNo: 0, reach: 0, memo: ev.memo || '', ev: idx, who: pLabel(p), pi: S.slots[t][s].length - 1, rbi: ev.rbi || 0, seq: S.pseq, last: tr ? last : '', seg: S.seg[t].length - 1 };
+  const SG = curSeg(S); SG.cells.push(cell.id);
+  if (tr && last) pitch(S, last);
+  if (d.h) SG.H++; if (d.so) SG.K++; if (['BB', 'IBB', 'HBP'].includes(ev.code)) { SG.BB++; S.bb4[t]++; }
+  S.cells.push(cell); S.grid[t + ':' + s + ':' + col] = cell.id; S.lastCell[t] = cell.id;
+  const B = getBat(S, t, s), P = curP(S, f);
+  B.PA++; P.BF++;
+  if (d.ab) B.AB++;
+  if (d.h) { B.H++; P.H++; S.hits[t]++; if (ev.code === '2B') B.D++; if (ev.code === '3B') B.T++; if (ev.code === 'HR') { B.HR++; P.HR++; } }
+  if (ev.code === 'BB' || ev.code === 'IBB') { B.BB++; P.BB++; }
+  if (ev.code === 'HBP') { B.HBP++; P.HBP++; }
+  if (d.so) { B.SO++; P.SO++; }
+  if (d.sac) B.SAC++;
+  if (d.e) S.errs[f]++;
+  const label = String(s + 1), mv = ev.mv || {}, me = ev.me || {};
+  const old = S.bases.slice(); S.bases = [null, null, null, null];
+  const noRun = !!ev.noRun, parts = [];
+  const doRunner = b => {
+    const r = old[b]; if (!r) return;
+    const to = mv[b] != null ? mv[b] : b, rc = S.cells[r.cell];
+    const tag = label + (me[b] ? 'E' : '');
+    if (me[b]) S.errs[f]++;
+    if (to === 'X') { S.outs++; rc.outNo = S.outs; rc.adv.push({ to: 'X', by: tag }); P.outs++; }
+    else if (to === 4) {
+      const a = { to: 4, by: tag }; rc.adv.push(a);
+      if (noRun) a.void = true; else { rc.scored = true; addRun(S, t); getBat(S, r.t, r.s).R++; P.R++; }
+    } else { if (to !== b) rc.adv.push({ to, by: tag }); S.bases[to] = r; }
+    const m = moveText(b, to); if (m) parts.push(m + (me[b] ? '(실책)' : ''));
+  };
+  const doBatter = () => {
+    const to = ev.bTo;
+    if (me[0]) S.errs[f]++;
+    if (to === 'X') { S.outs++; cell.outNo = S.outs; P.outs++; }
+    else {
+      cell.reach = to;
+      if (to === 4) { if (noRun) cell.void = true; else { cell.scored = true; addRun(S, t); B.R++; P.R++; } }
+      else S.bases[to] = { t, s, cell: cell.id };
+    }
+    if (to !== d.b && !(to === 'X' && d.b === 0)) { const m = moveText(0, to); if (m) parts.push(m + (me[0] ? '(실책)' : '')); }
+  };
+  if (FLY_FIRST.includes(ev.code)) { doBatter(); [3, 2, 1].forEach(doRunner); }
+  else { [3, 2, 1].forEach(doRunner); doBatter(); }
+  const rbi = noRun ? 0 : (ev.rbi || 0); B.RBI += rbi; cell.rbi = rbi;
+  if (ev.code === 'HR') cell.text = (1 + [1, 2, 3].filter(b => old[b] && (mv[b] == null ? b : mv[b]) === 4).length) + cell.text;
+  S.next[t] = (s + 1) % n;
+  S.count = { b: 0, s: 0 }; S.halfPA++; S.pseq = '';
+  let text = (p.name === label + '번' ? label + '번 타자' : label + '번 ' + pLabel(p)) + ' · ' + d.ko;
+  if (parts.length) text += ' · ' + parts.join(', ');
+  if (rbi) text += ' · ' + rbi + '타점';
+  if (noRun) text += ' · 득점 불인정';
+  S.log.push({ kind: 'pa', i: idx, half: halfLabel(S.inning, t), sym: cell.text, text, memo: ev.memo || '', outs: Math.min(S.outs, 3) });
+  if (S.outs >= 3) endHalf(S);
+}
+
+function applyRun(S, ev, game, idx) {
+  const t = S.half, f = 1 - t, d = RBY[ev.code], mv = ev.mv || {}, P = curP(S, f), nt = runNotation(ev.code, ev.fld);
+  const old = S.bases.slice(); S.bases = [null, null, null, null];
+  const parts = [];
+  if (d.e) S.errs[f]++;
+  [3, 2, 1].forEach(b => {
+    const r = old[b]; if (!r) return;
+    const to = mv[b] != null ? mv[b] : b, rc = S.cells[r.cell];
+    if (to === 'X') { S.outs++; rc.outNo = S.outs; rc.adv.push({ to: 'X', by: nt, code: ev.code }); P.outs++; if (ev.code === 'CS') getBat(S, r.t, r.s).CS++; }
+    else if (to === 4) { rc.adv.push({ to: 4, by: nt, code: ev.code }); rc.scored = true; addRun(S, t); getBat(S, r.t, r.s).R++; P.R++; if (ev.code === 'SB') getBat(S, r.t, r.s).SB++; }
+    else { if (to !== b) { rc.adv.push({ to, by: nt, code: ev.code }); if (ev.code === 'SB') getBat(S, r.t, r.s).SB++; } S.bases[to] = r; }
+    const m = moveText(b, to); if (m) parts.push(m);
+  });
+  S.log.push({ kind: 'run', i: idx, half: halfLabel(S.inning, t), sym: nt, text: d.ko + (parts.length ? ' · ' + parts.join(', ') : ''), memo: ev.memo || '', outs: Math.min(S.outs, 3) });
+  if (S.outs >= 3) endHalf(S);
+}
+
+function applyEvent(S, ev, game, idx) {
+  switch (ev.t) {
+    case 'pa': applyPA(S, ev, game, idx); break;
+    case 'run': applyRun(S, ev, game, idx); break;
+    case 'p': {
+      if (ev.k === 'B') S.count.b = Math.min(4, S.count.b + 1);
+      else if (ev.k === 'S') S.count.s = Math.min(3, S.count.s + 1);
+      else if (ev.k === 'F' && S.count.s < 2) S.count.s++;
+      S.pseq += ev.k;
+      pitch(S, ev.k === 'B' ? 'B' : 'S');
+      break;
+    }
+    case 'sub': {
+      const tm = S.slots[ev.team][ev.slot];
+      const before = tm[tm.length - 1];
+      tm.push({ name: ev.name, no: ev.no, pos: ev.pos || before.pos, kind: ev.kind, src: idx, inn: S.inning, half: S.half });
+      [1, 2, 3].forEach(b => { const r = S.bases[b]; if (r && r.t === ev.team && r.s === ev.slot) { const rc = S.cells[r.cell]; rc.pr = { name: pLabel(ev), at: rc.adv.length, kind: ev.kind }; } });
+      const k = { PH: '대타', PR: '대주자', DEF: '수비 교체' }[ev.kind] || '교체';
+      S.log.push({ kind: 'sub', i: idx, half: halfLabel(S.inning, S.half), sym: k, text: game.teams[ev.team].name + ' ' + (ev.slot + 1) + '번 ' + k + ': ' + pLabel(before) + ' → ' + pLabel(ev), memo: ev.memo || '' });
+      break;
+    }
+    case 'pos': {
+      const tm = S.slots[ev.team][ev.slot], p = tm[tm.length - 1], from = p.pos || '-';
+      tm[tm.length - 1] = Object.assign({}, p, { pos: ev.pos, moved: (p.moved || []).concat(ev.pos) });
+      S.log.push({ kind: 'sub', i: idx, half: halfLabel(S.inning, S.half), sym: '위치', text: game.teams[ev.team].name + ' ' + (ev.slot + 1) + '번 ' + pLabel(p) + ' 수비 위치 ' + from + ' → ' + (ev.pos || '-'), memo: ev.memo || '' });
+      break;
+    }
+    case 'pc': {
+      const prev = curP(S, ev.team);
+      S.pit[ev.team].push(newP(ev)); S.pc[ev.team] = S.pit[ev.team].length - 1;
+      if (ev.team === 1 - S.half) { const g = curSeg(S); if (!g.cells.length && !g.T) g.p = S.pc[ev.team]; else newSeg(S); }
+      S.log.push({ kind: 'sub', i: idx, half: halfLabel(S.inning, S.half), sym: '투수', text: game.teams[ev.team].name + ' 투수 교체: ' + pLabel(prev) + ' → ' + pLabel(ev), memo: ev.memo || '' });
+      break;
+    }
+    case 'memo': S.log.push({ kind: 'memo', i: idx, half: halfLabel(S.inning, S.half), sym: '메모', text: '', memo: ev.text }); break;
+    case 'end': S.over = true; S.log.push({ kind: 'end', i: idx, sym: '종료', text: '경기 종료' + (ev.reason ? ' · ' + ev.reason : ''), memo: '' }); break;
+  }
+  S.evCount++;
+}
+
+function replay(game) {
+  const S = newState(game);
+  (game.events || []).forEach((ev, i) => {
+    try { applyEvent(S, ev, game, i); } catch (e) { S.broken = (S.broken || []).concat(i); }
+  });
+  return S;
+}
+
+/* 자동 검사. errors: 저장 불가 / warns: 확인 후 저장 / info: 자동 처리 안내 */
+function validate(S, ev, game) {
+  const E = [], W = [], I = [];
+  if (S.over) E.push('경기가 종료된 상태입니다. 되돌리기로 다시 열 수 있습니다.');
+  if (ev.t !== 'pa' && ev.t !== 'run') return { E, W, I };
+  const mv = ev.mv || {}, parts = [];
+  [1, 2, 3].forEach(b => { if (S.bases[b]) parts.push({ from: b, to: mv[b] != null ? mv[b] : b }); });
+  if (ev.t === 'pa') parts.push({ from: 0, to: ev.bTo });
+  const nm = p => p.from === 0 ? '타자' : p.from + '루 주자';
+  parts.forEach(p => { if (p.to !== 'X' && p.to < p.from) E.push(nm(p) + '가 뒤로 이동할 수 없습니다.'); });
+  const occ = {};
+  parts.forEach(p => { if (p.to !== 'X' && p.to >= 1 && p.to <= 3) { if (occ[p.to]) E.push(p.to + '루에 주자가 2명이 됩니다.'); occ[p.to] = 1; } });
+  parts.forEach(a => parts.forEach(b => {
+    if (a.from > b.from && a.to !== 'X' && b.to !== 'X' && a.to !== 4 && b.to > a.to) E.push(nm(b) + '가 앞 주자(' + nm(a) + ')를 추월합니다.');
+  }));
+  const outsOn = parts.filter(p => p.to === 'X').length, after = S.outs + outsOn;
+  const runsOn = parts.filter(p => p.to === 4).length;
+  if (after > 3) E.push('이 플레이로 아웃이 ' + after + '개가 됩니다(현재 ' + S.outs + '아웃). 한 이닝은 3아웃까지입니다.');
+  const runners = [1, 2, 3].filter(b => S.bases[b]);
+  let autoNoRun = false;
+
+  if (ev.t === 'pa') {
+    const d = BY[ev.code], n = S.slots[S.half].length;
+    const forced = forcedBases(S.bases);
+    if (ev.slot != null && ev.slot !== S.next[S.half]) W.push('타순 착오: 이번 타자는 ' + (S.next[S.half] + 1) + '번 순서입니다. ' + (ev.slot + 1) + '번으로 기록합니다.');
+    if (d.nao && S.bases[1] && S.outs < 2) E.push('낫아웃 불성립: 1루에 주자가 있고 2아웃 미만이면 3스트라이크 즉시 아웃입니다. K 또는 ꓘ로 기록하세요.');
+    if (d.cat === 'hit' && ev.bTo !== 'X' && ev.bTo < d.b) E.push(d.ko + '인데 타자가 ' + BASE[ev.bTo] + '에 있습니다.');
+    if (d.cat === 'hit' && ev.bTo === 'X') W.push('안타 후 추가 진루 중 타자 아웃으로 기록합니다.');
+    if (ev.code === 'HR' && parts.some(p => p.to !== 4)) E.push('홈런은 타자와 모든 주자가 홈인해야 합니다.');
+    if ((d.cat === 'out' || (d.cat === 'so' && !d.nao) || ev.code === 'KO') && ev.bTo !== 'X') E.push(d.ko + '은(는) 타자가 아웃이어야 합니다. 살았다면 실책(E)·야수선택(FC)·낫아웃 생존으로 기록하세요.');
+    if ((d.cat === 'reach' || (d.nao && ev.code !== 'KO')) && ev.bTo === 'X') E.push(d.ko + '은(는) 타자가 출루해야 합니다.');
+    if (d.force) [1, 2, 3].forEach(b => { if (forced[b] && mv[b] != null && mv[b] !== 'X' && mv[b] <= b) E.push(d.ko + ': ' + b + '루 주자는 밀려서 진루해야 합니다.'); });
+    if (d.force) [1, 2, 3].forEach(b => { if (S.bases[b] && !forced[b] && mv[b] != null && mv[b] !== b) W.push(d.ko + '에서 밀리지 않는 ' + b + '루 주자가 움직였습니다. 별도 플레이(도루·폭투 등)였다면 따로 기록하는 편이 정확합니다.'); });
+    if (ev.code === 'SF') {
+      if (S.outs >= 2) E.push('2아웃에서는 희생플라이가 성립하지 않습니다.');
+      if (!runsOn) E.push('희생플라이는 득점이 있어야 합니다. 득점이 없으면 뜬공 아웃(F)으로 기록하세요.');
+    }
+    if (ev.code === 'SH') {
+      if (!runners.length) E.push('주자가 없으면 희생번트가 아닙니다. 땅볼 아웃으로 기록하세요.');
+      if (S.outs >= 2) W.push('2아웃 희생번트는 보통 기록하지 않습니다(번트 아웃).');
+    }
+    if (ev.code === 'DP') {
+      if (!runners.length) E.push('주자가 없으면 병살이 될 수 없습니다.');
+      if (S.outs >= 2) E.push('2아웃에서는 병살이 나올 수 없습니다.');
+      if (outsOn !== 2) E.push('병살은 이 플레이의 아웃이 2개여야 합니다(현재 ' + outsOn + '개).');
+    }
+    if (ev.code === 'TP') {
+      if (runners.length < 2) E.push('주자가 2명 이상이어야 삼중살이 가능합니다.');
+      if (S.outs !== 0) E.push('삼중살은 무사에서만 가능합니다.');
+      if (outsOn !== 3) E.push('삼중살은 아웃 3개여야 합니다(현재 ' + outsOn + '개).');
+    }
+    if (d.cat !== 'hit' && !['DP', 'TP', 'FC'].includes(ev.code) && outsOn >= 2 && ev.code !== 'KO') W.push('아웃이 ' + outsOn + '개인 플레이입니다. 병살(DP)이 맞는지 확인하세요.');
+    if (ev.code === 'FC' && !runners.length) W.push('주자가 없는 야수선택입니다. 실책(E)이나 안타가 아닌지 확인하세요.');
+    if (ev.code === 'IFF' && !(S.bases[1] && S.bases[2] && S.outs < 2)) W.push('인필드 플라이는 무사·1사에 1·2루 또는 만루일 때만 선언됩니다.');
+    if ((d.fld === 'one' || (d.fld === 'seq' && ev.code !== 'KO')) && !ev.fld && ev.code !== 'FC') W.push('수비 번호가 비어 있습니다(예: ' + d.ex + ').');
+    if (after === 3 && runsOn > 0) {
+      const forceOut = [1, 2, 3].some(b => forced[b] && mv[b] === 'X');
+      const fly = FLY_FIRST.includes(ev.code);
+      if ((ev.bTo === 'X' && !fly) || forceOut || (fly && S.outs === 2)) { autoNoRun = true; I.push('3번째 아웃이 타자(포구 포함) 또는 포스아웃이라 이 플레이의 득점은 인정되지 않습니다(자동 처리).'); }
+      else W.push('3아웃 플레이 중 득점: 아웃보다 먼저 홈을 밟았을 때만 인정됩니다. 아래에서 인정 여부를 고르세요.');
+    }
+    if (ev.rbi > runsOn) E.push('타점(' + ev.rbi + ')이 득점(' + runsOn + ')보다 많습니다.');
+    if (ev.rbi && ev.code === 'DP') W.push('병살타에는 타점을 주지 않습니다.');
+  } else {
+    const d = RBY[ev.code];
+    if (!runners.length) E.push('베이스에 주자가 없습니다.');
+    const moved = parts.filter(p => p.to !== p.from);
+    if (runners.length && !moved.length) E.push('움직인 주자가 없습니다. 주자의 결과를 골라 주세요.');
+    if (d.must && parts.some(p => p.to !== 'X' && p.to !== Math.min(4, p.from + 1))) W.push('보크는 모든 주자가 한 베이스씩 진루합니다.');
+    if ((ev.code === 'CS' || ev.code === 'PO') && !parts.some(p => p.to === 'X')) E.push(d.ko + '는 아웃된 주자가 있어야 합니다.');
+    if (ev.code === 'SB' && parts.some(p => p.to === 'X')) W.push('도루 중 아웃이면 도루 실패(CS)로 기록하세요.');
+  }
+  return { E: uniq(E), W: uniq(W), I, autoNoRun };
+}
+function uniq(a) { return [...new Set(a)]; }
+
+/* 기본 진루 제안 */
+function defaults(S, code) {
+  const d = BY[code], mv = {}, forced = forcedBases(S.bases), rs = [1, 2, 3].filter(b => S.bases[b]);
+  let bTo = d.b === 0 ? 'X' : d.b;
+  rs.forEach(b => { mv[b] = b; });
+  if (d.cat === 'hit') rs.forEach(b => { mv[b] = Math.min(4, b + d.b); });
+  else if (d.cat === 'reach' || (d.nao && code !== 'KO')) rs.forEach(b => { if (forced[b]) mv[b] = b + 1; });
+  if (code === 'FC') { const fb = rs.filter(b => forced[b]); if (fb.length) mv[Math.max(...fb)] = 'X'; }
+  if (code === 'GO') rs.forEach(b => { if (forced[b]) mv[b] = b + 1; });
+  if (code === 'SH') rs.forEach(b => { mv[b] = b + 1; });
+  if (code === 'SF' && S.bases[3]) mv[3] = 4;
+  if (code === 'DP' && rs.length) { const o = S.bases[1] ? 1 : Math.max(...rs); rs.forEach(b => { mv[b] = b === o ? 'X' : (forced[b] && o === 1 ? b + 1 : b); }); }
+  if (code === 'TP') rs.slice(0, 2).forEach(b => { mv[b] = 'X'; });
+  return { mv, bTo };
+}
+function runDefaults(S, code) {
+  const d = RBY[code], mv = {}, rs = [1, 2, 3].filter(b => S.bases[b]);
+  rs.forEach(b => { mv[b] = b; });
+  if (!rs.length) return { mv };
+  const lead = Math.max(...rs);
+  if (d.def === 'all') rs.forEach(b => { mv[b] = b + 1; });
+  else if (d.def === 'lead') { const free = rs.filter(b => b === 3 || !S.bases[b + 1]); const r = free.length ? Math.max(...free) : lead; mv[r] = r + 1; }
+  else if (d.def === 'leadOut') mv[lead] = 'X';
+  return { mv };
+}
+function autoRBI(S, ev) {
+  const d = BY[ev.code]; if (!d || ['DP', 'TP', 'E', 'KE', 'KWP', 'KPB'].includes(ev.code)) return 0;
+  const mv = ev.mv || {}, me = ev.me || {};
+  let n = [1, 2, 3].filter(b => S.bases[b] && mv[b] === 4 && !me[b]).length;
+  if (ev.bTo === 4 && !me[0]) n++;
+  return n;
+}
+
+/* 다음 타자가 기록지 몇 번째 열에 적히는지 */
+function nextCell(S) {
+  const t = S.half, s = S.next[t];
+  const col = S.grid[t + ':' + s + ':' + S.col[t]] != null ? S.col[t] + 1 : S.col[t];
+  return { t, s, col, newCol: col !== S.col[t] || !S.halfPA };
+}
+
+const api = { POS, CODES, BY, RUNS, RBY, BASE, notation, runNotation, tracked, halfLabel, replay, validate, defaults, runDefaults, autoRBI, nextCell, cur, pLabel, total, curP };
+if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BS = api;
+})(typeof window !== 'undefined' ? window : globalThis);

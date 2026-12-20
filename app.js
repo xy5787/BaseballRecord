@@ -1,0 +1,913 @@
+{
+const $ = id => document.getElementById(id);
+const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const BASEK = ['타자', '1루', '2루', '3루', '홈'];
+const LS = 'bsk-games-v1';
+
+/* ---------- 저장소: 팀 공유 db + 이 기기 사본 ---------- */
+let db = null, dl = null, games = {}, G = null, S = null, view = 'rec', sheetT = 0;
+let redo = [], overrideSlot = null, draft = null, inflight = false;
+const pending = new Set();
+
+function lsAll() { try { return JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch (e) { return {}; } }
+function lsPut(g) { try { const a = lsAll(); a[g.id] = g; localStorage.setItem(LS, JSON.stringify(a)); } catch (e) { } }
+function lsDel(id) { try { const a = lsAll(); delete a[id]; localStorage.setItem(LS, JSON.stringify(a)); } catch (e) { } }
+function setSync(t) { $('sync').textContent = t; }
+
+function save(g) {
+  g.updated = Date.now();
+  games[g.id] = g; lsPut(g);
+  if (db && !g.demo) { pending.add(g.id); flush(); }
+}
+async function flush() {
+  if (inflight || !db || !pending.size) return;
+  const id = pending.values().next().value; pending.delete(id);
+  inflight = true; setSync('저장 중');
+  try { await db.doc('games/' + id).set(JSON.parse(JSON.stringify(games[id]))); setSync('팀 공유 저장됨'); }
+  catch (e) { setSync('공유 저장 실패 · 이 기기에는 저장됨'); }
+  inflight = false;
+  if (pending.size) setTimeout(flush, 300);
+}
+async function loadRemote() {
+  if (!db) return;
+  let done = false;
+  const timer = setTimeout(() => { if (!done) setSync('공유 저장소 응답 없음 · 이 기기에 저장 중'); }, 10000);
+  try {
+    const snap = await db.collection('games').get();
+    done = true; clearTimeout(timer);
+    snap.docs.forEach(d => { const g = d.data(); if (g && g.id && (!games[g.id] || (games[g.id].updated || 0) < (g.updated || 0))) { games[g.id] = JSON.parse(JSON.stringify(g)); lsPut(games[g.id]); } });
+    Object.values(games).forEach(g => { if (!g.demo && !snap.docs.some(d => d.id === g.id)) { pending.add(g.id); } });
+    flush();
+    setSync('팀 공유 저장됨');
+  } catch (e) { done = true; clearTimeout(timer); setSync('공유 저장소 오류 · 이 기기에 저장 중'); }
+  if (G && games[G.id] && games[G.id] !== G) G = games[G.id];
+  renderAll();
+}
+
+/* ---------- 공용 ---------- */
+let toastTimer = null;
+function toast(t, undo) {
+  $('toastT').textContent = t; $('toastU').hidden = !undo; $('toast').classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('on'), 3500);
+}
+async function copy(text, what) {
+  try { await navigator.clipboard.writeText(text); toast(what + ' 복사됨'); }
+  catch (e) { openSheet('복사', '아래 내용을 길게 눌러 전체 선택 후 복사하세요.', '<textarea id="cpT" style="min-height:240px">' + esc(text) + '</textarea><div class="foot"><span></span><button class="btn pri" data-close>닫기</button></div>'); $('cpT').select(); }
+}
+function today() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+const bat = () => S.half, fld = () => 1 - S.half;
+const P = (t, s) => BS.cur(S, t, s);
+const runnerName = b => { const r = S.bases[b]; return r ? BS.pLabel(P(r.t, r.s)) : ''; };
+
+/* ---------- 화면 전환 ---------- */
+function show(v) {
+  view = v;
+  document.querySelectorAll('.view').forEach(e => e.classList.toggle('on', e.id === 'v-' + v));
+  document.querySelectorAll('#nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === v));
+  renderAll(); hotSnap();
+}
+$('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) show(b.dataset.v); });
+
+const US = () => G.us || 0, THEM = () => 1 - (G.us || 0);
+let tab = null, lastHalfKey = '', noteTimer = null;
+function halfKey() { return S.over ? 'over' : S.inning + '-' + S.half; }
+function autoTab() { return S.half === US() ? 'off' : 'def'; }
+
+function renderAll() {
+  if (G) {
+    S = BS.replay(G);
+    const k = halfKey();
+    if (lastHalfKey && k !== lastHalfKey && G.events.length) { tab = null; announce(); }
+    lastHalfKey = k;
+  }
+  const m = G && G.meta;
+  $('gameTitle').textContent = G ? (m.date + (m.time ? ' ' + m.time : '') + ' · ' + (US() ? '말공' : '초공') + ' · vs ' + G.teams[THEM()].name + (m.league ? ' · ' + m.league : '') + (G.demo ? ' (예시)' : '')) : '경기를 고르거나 새로 만드세요';
+  document.body.classList.toggle('fit', view === 'rec' && !!G);
+  if (view === 'rec') renderRec();
+  if (view === 'box') renderBox();
+  if (view === 'log') renderLog();
+  if (view === 'gloss') renderGloss();
+  if (view === 'games') renderGames();
+}
+function announce() {
+  if (S.over) return;
+  const prev = S.half === 0 ? BS.halfLabel(S.inning - 1, 1) : BS.halfLabel(S.inning, 0);
+  const to = S.half === US() ? '공격 시트' : '수비 시트';
+  $('switchNote').textContent = prev + ' 종료 (3아웃) · ' + BS.halfLabel(S.inning, S.half) + ' ' + to + '로 넘어왔습니다.';
+  clearTimeout(noteTimer); noteTimer = setTimeout(() => { $('switchNote').textContent = ''; }, 6000);
+}
+
+/* ---------- 기록 화면 ---------- */
+function mini() {
+  const pos = { 1: [36, 20], 2: [23, 7], 3: [10, 20] };
+  return '<path d="M23 36 L39 20 L23 4 L7 20 Z" fill="none" stroke="rgba(255,255,255,.6)" stroke-width="1.5"/>' +
+    [1, 2, 3].map(b => { const [x, y] = pos[b]; return '<rect x="' + (x - 5) + '" y="' + (y - 5) + '" width="10" height="10" transform="rotate(45 ' + x + ' ' + y + ')" fill="' + (S.bases[b] ? '#fff' : 'rgba(0,0,0,.25)') + '" stroke="#fff" stroke-width="1.5"/>'; }).join('');
+}
+function curSlot() { return overrideSlot != null ? overrideSlot : S.next[bat()]; }
+function slotName(t, s) { const p = P(t, s); return t === THEM() && /^\d+번$/.test(p.name) ? p.name + ' 타자' : BS.pLabel(p); }
+function runnerList() { return [1, 2, 3].filter(b => S.bases[b]).map(b => b + '루 ' + runnerName(b)).join(' · '); }
+
+function renderRec() {
+  const has = !!G;
+  $('recEmpty').hidden = has; $('recMain').hidden = !has;
+  if (!has) return;
+  const off = S.half === US(), tr = BS.tracked(G, S.half) && !S.over;
+  $('strip').classList.toggle('def', !off && !S.over);
+  $('mode').textContent = S.over ? '종료' : off ? '공격' : '수비';
+  $('innLabel').textContent = S.over ? '경기 종료' : BS.halfLabel(S.inning, S.half);
+  $('outs').innerHTML = [0, 1, 2].map(i => '<i class="' + (i < S.outs ? 'on' : '') + '"></i>').join('');
+  $('count').textContent = tr ? 'B' + S.count.b + ' S' + S.count.s : S.outs + '아웃';
+  $('mini').innerHTML = mini();
+  $('score').textContent = G.teams[0].name + ' ' + BS.total(S.runs[0]) + ' : ' + BS.total(S.runs[1]) + ' ' + G.teams[1].name;
+
+  const tb = tab || (S.over ? 'off' : autoTab());
+  $('sheetTab').innerHTML = [['off', '공격 시트 · ' + G.teams[US()].name], ['def', '수비 시트 · 투수 기록']].map(([k, l]) => '<button data-tab="' + k + '" aria-pressed="' + (tb === k) + '">' + esc(l) + '</button>').join('');
+  $('liveTag').textContent = S.over ? '' : tb === autoTab() ? '지금 입력 중인 시트' : '보기만 하는 중 · 입력은 ' + (off ? '공격' : '수비') + ' 시트에 들어갑니다';
+  if (tb === 'off') { $('liveSheet').innerHTML = offSheet(US()); $('sheetExtra').innerHTML = ''; }
+  else { $('liveSheet').innerHTML = defSheet(THEM()); $('sheetExtra').innerHTML = defExtra(THEM()); bindDefExtra(); }
+  const nx = $('liveSheet').querySelector('.nx');
+  if (nx) {
+    const box = $('liveSheet'), st = box.querySelector('td.nm'), sw = st ? st.offsetWidth : 0, hd = 34;
+    const L = nx.offsetLeft, R = L + nx.offsetWidth, T = nx.offsetTop, B = T + nx.offsetHeight;
+    if (R > box.scrollLeft + box.clientWidth) box.scrollLeft = R - box.clientWidth + 12; else if (L - sw < box.scrollLeft) box.scrollLeft = Math.max(0, L - sw);
+    if (B > box.scrollTop + box.clientHeight) box.scrollTop = B - box.clientHeight + 8; else if (T - hd < box.scrollTop) box.scrollTop = Math.max(0, T - hd);
+  }
+
+  const t = bat(), s = curSlot();
+  if (S.over) $('now').innerHTML = '<b>경기가 종료되었습니다</b><div class="small">되돌리기로 다시 열 수 있습니다.</div>';
+  else {
+    const pa = (S.paN[t + ':' + s] || 0) + 1, pp = BS.curP(S, fld());
+    $('now').innerHTML = (off ? '<span class="small">' + esc(G.teams[t].name) + ' 공격 · ' + pa + '번째 타석</span><br><b>' + (s + 1) + '번 ' + esc(slotName(t, s)) + '</b>'
+      : '<span class="small">' + esc(G.teams[t].name) + ' 공격 · 투수 ' + esc(BS.pLabel(pp)) + ' (' + pp.NP + '구)</span><br><b>' + esc(G.teams[t].name) + ' ' + (s + 1) + '번 타자</b>') +
+      (overrideSlot != null ? ' <span class="small" style="color:var(--warn)">타순 직접 지정</span>' : '') +
+      (tr ? '<div class="seq">' + (esc(S.pseq) || '<em>첫 공을 눌러 주세요</em>') + (S.pseq ? '<em>' + (S.pseq.length + 1) + '구째</em>' : '') + '</div>' : '') +
+      (runnerList() ? '<div class="small">주자 ' + esc(runnerList()) + '</div>' : '');
+  }
+  $('pitchRow').hidden = !tr;
+  const grp = (title, cls, codes) => '<div class="grp"><h3>' + title + '</h3><div class="pad ' + cls + '">' + codes.map(c => {
+    const d = BS.BY[c];
+    return '<button data-c="' + c + '"' + (S.over ? ' disabled' : '') + '><b>' + esc(d.sym) + '</b><span>' + esc(d.ko) + '</span></button>';
+  }).join('') + '</div></div>';
+  const runs = [1, 2, 3].some(b => S.bases[b]);
+  $('pads').innerHTML = (tr ? '<p class="small" style="margin:10px 0 0">결과가 나온 마지막 공은 S·B를 누르지 말고 아래 결과를 누르세요. 4번째 볼·3번째 스트라이크는 S·B만 눌러도 됩니다.</p>' : '') +
+    grp('안타 · 출루', 'hit', ['1B', '2B', '3B', 'HR', 'BB', 'IBB', 'HBP', 'E', 'FC', 'CI']) +
+    grp('삼진 · 낫아웃', 'so', ['K', 'KL', 'KO', 'KWP', 'KPB', 'KE']) +
+    grp('아웃', 'out', ['GO', 'FO', 'LO', 'FF', 'IFF', 'SH', 'SF', 'DP', 'TP']) +
+    '<div class="grp"><h3>주자 플레이 (타석 도중)' + (runs ? '' : ' · 주자 없음') + '</h3><div class="pad out">' + BS.RUNS.map(d => '<button data-r="' + d.c + '"' + (!runs || S.over ? ' disabled' : '') + '><b>' + esc(d.sym) + '</b><span>' + esc(d.ko) + '</span></button>').join('') + '</div></div>';
+  const last = G.events[G.events.length - 1];
+  $('bUndo').disabled = !last; $('bUndo').textContent = last ? '되돌리기 · ' + evName(last) : '되돌리기';
+  $('bRedo').hidden = !redo.length;
+}
+$('sheetTab').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab === autoTab() ? null : b.dataset.tab; renderRec(); });
+
+/* 공격 시트: 타순 × 타석 번호 (결과 칸 + 주루·타점 칸) */
+const KIND = { PH: '대타', PR: '대주자', DEF: '교체' };
+function advItems(list) {
+  const out = [];
+  const sb = list.filter(x => x.code === 'SB').length;
+  if (sb) out.push('SB' + (sb > 1 ? ' ' + sb : ''));
+  list.filter(x => x.code && x.code !== 'SB' && (x.to === 'X' || ['WP', 'PB', 'BK', 'RE', 'OA'].includes(x.code))).forEach(x => out.push(x.by + (x.to === 'X' ? ' 아웃' : '')));
+  list.filter(x => !x.code && x.to === 'X').forEach(() => out.push('주루사'));
+  return out.map(esc);
+}
+/* 주루·타점 칸. 대주자가 들어오면 그 뒤의 주루·득점은 대주자 이름 아래에 적습니다 */
+function sideText(c, plain) {
+  const ck = c.scored ? ' <span class="ck">✓</span>' : '', rbi = c.rbi ? ['RBI ' + c.rbi] : [];
+  let h;
+  if (c.pr) {
+    const pre = advItems(c.adv.slice(0, c.pr.at)), post = advItems(c.adv.slice(c.pr.at));
+    h = rbi.concat(pre).join('<br>') + (rbi.length + pre.length ? '<br>' : '') + '<span class="prl">' + esc((KIND[c.pr.kind] || '교체') + ' ' + c.pr.name) + '</span>' + (post.length ? '<br>' + post.join('<br>') : '') + ck;
+  } else h = rbi.concat(advItems(c.adv)).join('<br>') + ck;
+  return h + (c.end && !plain ? '<span class="en">╝</span>' : '');
+}
+function bench(t) {
+  const used = new Set(); S.slots[t].forEach(a => a.forEach(p => used.add(p.name))); S.pit[t].forEach(p => used.add(p.name));
+  return (G.teams[t].subs || []).filter(p => !used.has(p.name));
+}
+function statLine(r) {
+  const sum = k => r.reduce((x, b) => x + b[k], 0);
+  const parts = [sum('AB') + '타수 ' + sum('H') + '안타'];
+  if (sum('RBI')) parts.push(sum('RBI') + '타점'); if (sum('R')) parts.push(sum('R') + '득점');
+  if (sum('BB') + sum('HBP')) parts.push('4사구 ' + (sum('BB') + sum('HBP'))); if (sum('SO')) parts.push(sum('SO') + '삼진'); if (sum('SB')) parts.push(sum('SB') + '도루');
+  return parts.join(', ');
+}
+/* 총계: 한 타순에 여러 선수가 나왔으면 선수별로 나눠 적습니다 */
+function slotTotalsList(t, s) {
+  const r = S.batKeys.map(k => S.bat[k]).filter(b => b.t === t && b.s === s);
+  if (!r.length) return [];
+  if (r.length === 1 && S.slots[t][s].length === 1) return [statLine(r)];
+  return r.map(b => b.name + ': ' + statLine([b]));
+}
+function slotTotals(t, s) { return slotTotalsList(t, s).join(' / '); }
+function offSheet(t) {
+  const n = S.slots[t].length, live = !S.over && S.half === t && !exporting;
+  let K = 1; for (let s = 0; s < n; s++) K = Math.max(K, (S.paN[t + ':' + s] || 0) + (live ? 1 : 0));
+  const cellAt = (s, k) => S.cells.find(c => c.t === t && c.s === s && c.pa === k);
+  let h = lineSmall() + '<table class="ps"><thead><tr><th class="l">타순 · 선수</th>';
+  for (let k = 1; k <= K; k++) h += '<th colspan="2">' + k + '</th>';
+  h += '<th>총계</th><th>비고</th></tr></thead><tbody>';
+  for (let s = 0; s < n; s++) {
+    const a = S.slots[t][s];
+    const cp = a[a.length - 1].pos || '', op = (G.teams[t].lineup[s] || {}).pos || '';
+    h += '<tr><td class="nm"><small>' + (s + 1) + '번' + (op ? ' · ' + esc(op) : '') + (cp !== op ? ' → ' + esc(cp) : '') + '</small>' + esc(a[0].name) + a.slice(1).map(p => '<small class="subn">' + esc(KIND[p.kind] || '교체') + ' ' + esc(p.name) + (p.inn ? ' · ' + p.inn + '회' + (p.half ? '말' : '초') : '') + '</small>').join('') + '</td>';
+    const nxk = live && curSlot() === s ? (S.paN[t + ':' + s] || 0) + 1 : 0;
+    for (let k = 1; k <= K; k++) {
+      const c = cellAt(s, k);
+      if (!c) { h += '<td class="r' + (k === nxk ? ' nx' : '') + '"></td><td class="sd"></td>'; continue; }
+      const first = c.pi > 0 && !S.cells.some(x => x.t === t && x.s === s && x.pi === c.pi && x.pa < c.pa), pl = a[c.pi] || {}, sc = c.pi > 0 ? ' subc' : '';
+      h += '<td class="r' + sc + (first ? ' sub1' : '') + '" data-cell="' + c.id + '">' + (first ? '<span class="sl">' + esc((KIND[pl.kind] || '교체') + ' ' + pl.name) + '</span>' : '') + esc(c.text) + (c.seq && BS.tracked(G, t) ? '<div class="small" style="font-weight:400">' + esc(c.seq) + '</div>' : '') + '</td><td class="sd' + sc + '">' + sideText(c) + '</td>';
+    }
+    const memos = S.cells.filter(c => c.t === t && c.s === s && c.memo).map(c => c.memo);
+    h += '<td class="tot">' + slotTotalsList(t, s).map(esc).join('<br>') + '</td><td class="memo">' + esc(memos.join(' / ')) + '</td></tr>';
+  }
+  bench(t).forEach(p => { h += '<tr><td class="nm"><small>SUB' + (p.pos ? ' · ' + esc(p.pos) : '') + '</small>' + esc(BS.pLabel(p)) + '</td><td colspan="' + (2 * K + 2) + '" style="background:var(--soft)"></td></tr>'; });
+  return h + '</tbody></table>';
+}
+function lineSmall() {
+  const N = Math.max(1, S.runs[0].length, S.runs[1].length);
+  let h = '<table class="ps lsc"><thead><tr><th class="l">' + esc(G.meta.date) + '</th>';
+  for (let i = 1; i <= N; i++) h += '<th>' + i + '</th>';
+  h += '<th>R</th><th>H</th><th>E</th><th>B</th></tr></thead><tbody>';
+  [0, 1].forEach(t => {
+    h += '<tr><td class="nm">' + esc(G.teams[t].name) + '</td>';
+    for (let i = 0; i < N; i++) { const v = S.runs[t][i]; h += '<td' + (!S.over && S.half === t && S.inning === i + 1 ? ' class="cur"' : '') + '>' + (v == null ? '' : v) + '</td>'; }
+    h += '<td><b>' + BS.total(S.runs[t]) + '</b></td><td>' + S.hits[t] + '</td><td>' + S.errs[t] + '</td><td>' + S.bb4[t] + '</td></tr>';
+  });
+  return h + '</tbody></table>';
+}
+
+/* 수비 시트: 이닝(투수)별 줄 × 상대한 타자 순서. 위 칸 = 투구, 아래 작은 칸 = 타순 | 결과 */
+function defSheet(t) {
+  const segs = S.seg[t], f = 1 - t, live = !S.over && S.half === t && !exporting;
+  let M = 1; segs.forEach((g, i) => { M = Math.max(M, g.cells.length + (live && i === segs.length - 1 ? 1 : 0)); });
+  const N = Math.max(1, S.runs[0].length, S.runs[1].length);
+  let h = '<table class="ps" style="min-width:0"><thead><tr><th>실점</th>';
+  for (let i = 1; i <= N; i++) h += '<th>' + i + '회 ' + (S.runs[t][i - 1] != null ? S.runs[t][i - 1] : '') + '</th>';
+  h += '</tr></thead></table><table class="ps"><thead><tr><th class="l">이닝 · 투수</th>';
+  for (let k = 1; k <= M; k++) h += '<th>' + k + '</th>';
+  h += '<th>S</th><th>B</th><th>T</th><th>4사구</th><th>K</th><th>H</th><th>실점</th></tr></thead><tbody>';
+  const shown = segs.filter((g, i) => g.cells.length || g.T || (live && i === segs.length - 1));
+  shown.forEach(g => {
+    const isLive = live && g === segs[segs.length - 1];
+    h += '<tr><td class="nm">' + g.inn + '회<small>' + esc(S.pit[f][g.p].name) + '</small></td>';
+    for (let k = 0; k < M; k++) {
+      const id = g.cells[k];
+      if (id != null) {
+        const c = S.cells[id];
+        h += '<td class="dc" data-cell="' + id + '"><div class="tp"><span>' + esc(c.seq) + '</span>' + (c.scored ? '<span class="ck">✓</span>' : '') + '</div><div class="bt"><span>' + (c.s + 1) + '</span><span>' + esc(c.text) + '</span></div></td>';
+      } else if (isLive && k === g.cells.length) {
+        h += '<td class="dc nx"><div class="tp"><span>' + esc(S.pseq) + '</span></div><div class="bt"><span>' + (curSlot() + 1) + '</span><span></span></div></td>';
+      } else h += '<td class="dc"><div class="tp"></div><div class="bt"><span></span><span></span></div></td>';
+    }
+    h += '<td class="st">' + g.S + '</td><td class="st">' + g.B + '</td><td class="st"><b>' + g.T + '</b></td><td class="st">' + g.BB + '</td><td class="st">' + g.K + '</td><td class="st">' + g.H + '</td><td class="st">' + g.R + '</td></tr>';
+  });
+  return h + '</tbody></table>';
+}
+function defExtra(t) {
+  const f = 1 - t, er = G.meta.er || {};
+  const fit = document.body.classList.contains('fit') && innerWidth >= 768 && innerHeight >= 600, op = dxOpen != null ? dxOpen : !fit;
+  let h = '<details id="dxd"' + (op ? ' open' : '') + '><summary>투수 요약 · 수비 코멘트</summary><h3>투수 요약</h3><div class="scroll"><table class="ps"><thead><tr><th class="l">투수</th><th>이닝</th><th>실점</th><th>자책</th><th>S</th><th>B</th><th>T</th><th>4사구</th><th>K</th><th>H</th></tr></thead><tbody>';
+  S.pit[f].forEach((p, i) => {
+    h += '<tr><td class="nm">' + esc(BS.pLabel(p)) + '</td><td>' + ip(p.outs) + '</td><td>' + p.R + '</td><td><input inputmode="numeric" data-er="' + f + ':' + i + '" value="' + esc(er[f + ':' + i] != null ? er[f + ':' + i] : '') + '" aria-label="자책점"></td><td>' + p.PS + '</td><td>' + p.PB + '</td><td><b>' + p.NP + '</b></td><td>' + (p.BB + p.HBP) + '</td><td>' + p.SO + '</td><td>' + p.H + '</td></tr>';
+  });
+  h += '</tbody></table></div><h3>수비 코멘트</h3><textarea class="dnote" id="defNote" placeholder="수비 위치, 중계 플레이, 배터리 메모 등">' + esc(G.meta.defNote || '') + '</textarea></details>';
+  return h;
+}
+let noteSave = null, dxOpen = null;
+function bindDefExtra() {
+  $('sheetExtra').querySelectorAll('[data-er]').forEach(i => i.onchange = () => { G.meta.er = G.meta.er || {}; const v = i.value.trim(); if (v === '') delete G.meta.er[i.dataset.er]; else G.meta.er[i.dataset.er] = v; save(G); });
+  const d = $('dxd'); if (d) d.ontoggle = () => { dxOpen = d.open; };
+  const n = $('defNote'); if (n) n.oninput = () => { G.meta.defNote = n.value; clearTimeout(noteSave); noteSave = setTimeout(() => save(G), 600); };
+}
+
+function evName(ev) {
+  if (ev.t === 'pa') return BS.BY[ev.code].sym;
+  if (ev.t === 'run') return BS.RBY[ev.code].sym;
+  return { p: ev.k, sub: '교체', pos: '수비 위치', pc: '투수 교체', memo: '메모', end: '종료' }[ev.t] || ev.t;
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.c && b.closest('#pads')) startPA(b.dataset.c);
+  else if (b.dataset.r && b.closest('#pads')) startRun(b.dataset.r);
+  else if (b.dataset.p && b.closest('#pitchRow')) pitchTap(b.dataset.p);
+  else if (b.hasAttribute('data-close')) closeSheet();
+});
+function pitchTap(k) {
+  if (!G || S.over) return;
+  if (k === 'B' && S.count.b >= 3) { startPA('BB'); return; }
+  if (k === 'S' && S.count.s >= 2) { openK(); return; }
+  commit({ t: 'p', k }, true);
+}
+function openK() {
+  const nao = !(S.bases[1] && S.outs < 2);
+  openSheet('세 번째 스트라이크', '삼진 종류를 고르세요.' + (nao ? ' 낫아웃 상황입니다.' : ' 1루 주자가 있고 2아웃 미만이라 낫아웃은 성립하지 않습니다.'),
+    '<div class="pad so">' + ['K', 'KL'].concat(nao ? ['KO', 'KWP', 'KPB', 'KE'] : []).map(c => '<button data-k3="' + c + '"><b>' + esc(BS.BY[c].sym) + '</b><span>' + esc(BS.BY[c].ko) + '</span></button>').join('') + '</div><div class="foot"><button class="btn" data-close>취소</button><span></span></div>');
+  $('shB').querySelectorAll('[data-k3]').forEach(b => b.onclick = () => { const c = b.dataset.k3; closeSheet(); startPA(c); });
+}
+$('bUndo').onclick = undo;
+$('toastU').onclick = undo;
+$('bRedo').onclick = () => { const ev = redo.pop(); if (ev) { G.events.push(ev); save(G); renderAll(); toast('다시 적용: ' + evName(ev)); } };
+function undo() {
+  if (!G || !G.events.length) return;
+  const ev = G.events.pop(); redo.push(ev); save(G); lastHalfKey = ''; renderAll(); lastHalfKey = halfKey(); toast('되돌림: ' + evName(ev));
+}
+function commit(ev, quiet) {
+  G.events.push(ev); redo = [];
+  if (ev.t === 'pa') overrideSlot = null;
+  save(G); closeSheet(); renderAll();
+  if (ev.t === 'end') { openExport(true); return; }
+  if (!quiet) toast('기록: ' + evName(ev), true);
+}
+
+/* ---------- 결과 입력 시트 ---------- */
+function startPA(code) {
+  const d = BS.BY[code], def = BS.defaults(S, code);
+  draft = { t: 'pa', code, fld: d.dflt || '', mv: def.mv, me: {}, bTo: def.bTo, rbiAuto: true, rbi: 0, noRun: false, memo: '' };
+  if (overrideSlot != null) draft.slot = overrideSlot;
+  const ev = buildEv(), v = BS.validate(S, ev, G);
+  const needF = d.fld === 'one' || (d.fld === 'seq' && code !== 'KO' && code !== 'FC');
+  const hasR = [1, 2, 3].some(b => S.bases[b]);
+  if (G.meta.quick && !hasR && !needF && !v.E.length && !v.W.length) { commit(ev); return; }
+  openDraft();
+}
+function startRun(code) {
+  draft = { t: 'run', code, fld: '', mv: BS.runDefaults(S, code).mv, memo: '' };
+  openDraft();
+}
+function buildEv() {
+  const ev = { t: draft.t, code: draft.code, mv: Object.assign({}, draft.mv) };
+  if (draft.memo) ev.memo = draft.memo;
+  if (draft.fld) ev.fld = draft.fld;
+  if (draft.t === 'pa') {
+    ev.bTo = draft.bTo;
+    const me = {}; Object.keys(draft.me).forEach(k => { if (draft.me[k]) me[k] = 1; }); if (Object.keys(me).length) ev.me = me;
+    if (draft.slot != null) ev.slot = draft.slot;
+    const v = BS.validate(S, Object.assign({}, ev, { rbi: 0 }), G);
+    ev.noRun = v.autoNoRun || draft.noRun;
+    if (!ev.noRun) delete ev.noRun;
+    ev.rbi = draft.rbiAuto ? (ev.noRun ? 0 : BS.autoRBI(S, ev)) : draft.rbi;
+    draft.rbi = ev.rbi;
+  }
+  return ev;
+}
+function openDraft() {
+  const isPA = draft.t === 'pa', d = isPA ? BS.BY[draft.code] : BS.RBY[draft.code];
+  const s = isPA ? (draft.slot != null ? draft.slot : S.next[bat()]) : null;
+  openSheet(d.sym + ' · ' + d.ko, isPA ? (s + 1) + '번 ' + slotName(bat(), s) + ' · ' + BS.halfLabel(S.inning, S.half) + ' ' + S.outs + '아웃' + (S.pseq ? ' · 투구 ' + S.pseq : '') : BS.halfLabel(S.inning, S.half) + ' ' + S.outs + '아웃 · ' + d.desc,
+    '<div id="dF"></div><div id="dR"></div><div id="dB"></div><div class="sec"><b>메모 (선택)</b><textarea id="dMemo" placeholder="타구 질, 수비 위치, 판정 이슈 등"></textarea></div><div class="chk" id="dC"></div>' +
+    '<div class="foot"><button class="btn" data-close>취소</button><button class="btn pri" id="dOk">저장</button></div>');
+  $('dMemo').value = draft.memo || '';
+  $('dMemo').oninput = e => { draft.memo = e.target.value; };
+  $('dOk').onclick = () => { const ev = buildEv(), v = BS.validate(S, ev, G); if (v.E.length) return; commit(ev); };
+  updDraft();
+}
+const FPOS = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => [n, BS.POS[n].replace('수', '')]);
+function updDraft() {
+  const isPA = draft.t === 'pa', d = isPA ? BS.BY[draft.code] : BS.RBY[draft.code];
+  let f = '';
+  if (d.fld) {
+    const ttl = { dir: '타구 방향 (선택)', one: '처리한 수비 번호', seq: '공을 처리한 순서대로 누르세요' }[d.fld];
+    const cur = draft.fld || '', sel = d.fld === 'seq' ? [] : [cur];
+    const nt = isPA ? BS.notation(draft.code, cur) : BS.runNotation(draft.code, cur);
+    f = '<div class="sec"><b>' + ttl + '</b><div class="fp">' + FPOS.map(([n, k]) => '<button data-f="' + n + '" aria-pressed="' + sel.includes(String(n)) + '"><b>' + n + '</b><span>' + k + '</span></button>').join('') + '</div>' +
+      '<div class="fv">' + esc(nt) + (d.fld === 'seq' && cur ? ' <button class="btn" data-f="bk">지우기</button>' : '') + '</div></div>';
+  }
+  $('dF').innerHTML = f;
+  const rows = [];
+  [3, 2, 1].forEach(b => { if (S.bases[b]) rows.push(b); });
+  if (isPA) rows.push(0);
+  let r = '';
+  if (rows.length) {
+    r = '<div class="sec"><b>' + (isPA ? '타자·주자 결과 (기본값을 제안했어요)' : '주자 결과') + '</b>';
+    rows.forEach(b => {
+      const to = b === 0 ? draft.bTo : (draft.mv[b] != null ? draft.mv[b] : b);
+      const nm = b === 0 ? slotName(bat(), draft.slot != null ? draft.slot : S.next[bat()]) : runnerName(b);
+      const opts = [['X', '아웃'], [1, '1루'], [2, '2루'], [3, '3루'], [4, '홈']];
+      r += '<div class="rr"><div class="who"><b>' + (b === 0 ? '타자' : b + '루 주자') + '</b>' + esc(nm) + '</div><div class="chips">' +
+        opts.map(([v, l]) => '<button data-b="' + b + '" data-to="' + v + '" class="' + (v === 'X' ? 'x' : '') + '" aria-pressed="' + (to === v) + '"' + (v !== 'X' && v < b ? ' disabled' : '') + '>' + l + '</button>').join('') +
+        (isPA ? '<button class="e" data-me="' + b + '" aria-pressed="' + !!draft.me[b] + '" title="실책으로 진루">실책</button>' : '') + '</div></div>';
+    });
+    r += '</div>';
+  }
+  $('dR').innerHTML = r;
+  const ev = buildEv(), v = BS.validate(S, ev, G);
+  let bh = '';
+  if (isPA) {
+    bh = '<div class="sec"><b>타점 ' + (draft.rbiAuto ? '<span class="small">(자동)</span>' : '<button class="btn" data-rbi="auto" style="min-height:32px;padding:2px 10px">자동으로</button>') + '</b><div class="step"><button data-rbi="-1" aria-label="타점 빼기">−</button><output>' + ev.rbi + '</output><button data-rbi="1" aria-label="타점 더하기">+</button></div></div>';
+    const parts = [...[1, 2, 3].filter(b => S.bases[b]).map(b => draft.mv[b] != null ? draft.mv[b] : b), draft.bTo];
+    const outsOn = parts.filter(x => x === 'X').length, runsOn = parts.filter(x => x === 4).length;
+    if (S.outs + outsOn === 3 && runsOn && !v.autoNoRun) bh += '<div class="sec"><b>3아웃 플레이의 득점</b><div class="chips"><button data-nr="0" aria-pressed="' + !draft.noRun + '">인정</button><button data-nr="1" class="x" aria-pressed="' + !!draft.noRun + '">불인정</button></div></div>';
+  }
+  $('dB').innerHTML = bh;
+  $('dC').innerHTML = v.E.map(x => '<div class="E">' + esc(x) + '</div>').join('') + v.W.map(x => '<div class="W">' + esc(x) + '</div>').join('') + v.I.map(x => '<div class="I">' + esc(x) + '</div>').join('');
+  $('dOk').disabled = !!v.E.length;
+  $('dOk').textContent = v.E.length ? '오류를 고쳐야 저장' : v.W.length ? '확인했고 저장' : '저장';
+}
+$('sh').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || !draft || !$('dF')) return;
+  const d = draft.t === 'pa' ? BS.BY[draft.code] : BS.RBY[draft.code];
+  if (b.dataset.f) {
+    const n = b.dataset.f;
+    if (n === 'bk') draft.fld = draft.fld.split('-').slice(0, -1).join('-');
+    else if (d.fld === 'seq') draft.fld = draft.fld ? draft.fld + '-' + n : n;
+    else draft.fld = draft.fld === n ? '' : n;
+  } else if (b.dataset.to != null) {
+    const bb = +b.dataset.b, to = b.dataset.to === 'X' ? 'X' : +b.dataset.to;
+    if (bb === 0) draft.bTo = to; else draft.mv[bb] = to;
+  } else if (b.dataset.me != null) { const k = b.dataset.me; draft.me[k] = !draft.me[k]; }
+  else if (b.dataset.rbi) {
+    if (b.dataset.rbi === 'auto') draft.rbiAuto = true;
+    else { draft.rbi = Math.max(0, Math.min(4, (draft.rbi || 0) + +b.dataset.rbi)); draft.rbiAuto = false; }
+  } else if (b.dataset.nr != null) draft.noRun = b.dataset.nr === '1';
+  else return;
+  updDraft();
+});
+
+function openSheet(t, s, body) {
+  $('shT').textContent = t; $('shS').textContent = s; $('shB').innerHTML = body;
+  $('sh').classList.add('on'); $('scrim').classList.add('on');
+  $('sh').scrollTop = 0; $('sh').focus({ preventScroll: true });
+}
+function closeSheet() { $('sh').classList.remove('on'); $('scrim').classList.remove('on'); draft = null; $('shB').innerHTML = ''; }
+$('scrim').onclick = closeSheet;
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('sh').classList.contains('on')) closeSheet(); });
+$('goNew').onclick = () => show('games');
+$('goDemo').onclick = () => makeDemo();
+
+/* 기록 칸 눌러서 메모 */
+$('liveSheet').addEventListener('click', e => {
+  const td = e.target.closest('[data-cell]'); if (!td) return;
+  const x = S.cells[+td.dataset.cell], d = BS.BY[x.code];
+  openSheet(x.text + ' · ' + d.ko, (x.s + 1) + '번 ' + slotName(x.t, x.s) + ' · ' + x.inn + '회' + (x.seq ? ' · 투구 ' + x.seq : ''),
+    '<p>' + esc(d.desc) + '</p><div class="sec"><b>메모</b><textarea id="cM">' + esc(G.events[x.ev].memo || '') + '</textarea></div><div class="foot"><button class="btn" data-close>닫기</button><button class="btn pri" id="cOk">메모 저장</button></div>');
+  $('cOk').onclick = () => { G.events[x.ev].memo = $('cM').value.trim(); if (!G.events[x.ev].memo) delete G.events[x.ev].memo; save(G); closeSheet(); renderAll(); };
+});
+
+/* ---------- 메모 · 교체 · 종료 ---------- */
+$('bMemo').onclick = () => {
+  if (!G) return;
+  const last = [...G.events].reverse().find(e => e.t === 'pa' || e.t === 'run');
+  openSheet('메모', '종이 기록지 여백에 쓰던 내용을 남기세요.', '<textarea id="mT" placeholder="예: 3루수 정면 강습, 판정 애매"></textarea><div class="foot">' +
+    (last ? '<button class="btn" id="mLast">직전 플레이(' + esc(evName(last)) + ')에 붙이기</button>' : '<span></span>') + '<button class="btn pri" id="mNew">메모로 남기기</button></div>');
+  if (last) $('mLast').onclick = () => { const t = $('mT').value.trim(); if (!t) return; last.memo = (last.memo ? last.memo + ' / ' : '') + t; save(G); closeSheet(); renderAll(); toast('메모를 붙였습니다'); };
+  $('mNew').onclick = () => { const t = $('mT').value.trim(); if (!t) return; commit({ t: 'memo', text: t }); };
+};
+$('bBatter').onclick = () => {
+  if (!G || S.over) return;
+  const t = bat();
+  openSheet('타자 바꾸기', '타순 착오나 기록 누락으로 다른 타자가 들어섰을 때만 쓰세요. 보통은 자동으로 다음 타자가 정해집니다.',
+    '<div class="sl">' + S.slots[t].map((a, i) => '<button data-sl="' + i + '" aria-pressed="' + (i === curSlot()) + '"><b>' + (i + 1) + '번</b> ' + esc(slotName(t, i)) + (i === S.next[t] ? ' <span class="small">(순서)</span>' : '') + '</button>').join('') + '</div><div class="foot"><button class="btn" data-close>닫기</button><button class="btn" id="slReset">자동 순서로</button></div>');
+  $('shB').querySelectorAll('[data-sl]').forEach(b => b.onclick = () => { const i = +b.dataset.sl; overrideSlot = i === S.next[t] ? null : i; closeSheet(); renderAll(); });
+  $('slReset').onclick = () => { overrideSlot = null; closeSheet(); renderAll(); };
+};
+function benchChips(t) {
+  const b = bench(t);
+  return b.length ? '<div class="sec"><b>SUB에서 고르기</b><div class="chips" id="bnC">' + b.map((p, i) => '<button data-bn="' + i + '">' + esc(BS.pLabel(p)) + (p.pos ? ' · ' + esc(p.pos) : '') + '</button>').join('') + '</div></div>' : '';
+}
+$('bSub').onclick = () => openSub();
+function openSub(slot) {
+  if (!G) return;
+  const t = US(), b = bench(t);
+  openSheet('선수 교체', G.teams[t].name + ' · 같은 타순 자리에 들어가는 선수를 기록합니다. 대주자는 베이스 위 주자 이름도 바뀝니다.',
+    '<div class="sec"><b>타순 자리</b><select id="sbS">' + S.slots[t].map((a, i) => '<option value="' + i + '">' + (i + 1) + '번 ' + esc(BS.pLabel(a[a.length - 1])) + '</option>').join('') + '</select></div>' +
+    '<div class="sec"><b>종류</b><div class="chips" id="sbK"><button data-k="PH" aria-pressed="true">대타</button><button data-k="PR" aria-pressed="false">대주자</button><button data-k="DEF" aria-pressed="false">수비 교체</button></div></div>' +
+    benchChips(t) +
+    '<div class="sec"><b>새 선수</b><div class="row"><input id="sbN" placeholder="이름" style="flex:2"><input id="sbNo" placeholder="등번호" inputmode="numeric" style="flex:1"><input id="sbP" placeholder="포지션" style="flex:1"></div></div>' +
+    '<div class="foot"><button class="btn" data-close>취소</button><button class="btn pri" id="sbOk">교체 기록</button></div>');
+  if (slot != null) $('sbS').value = slot; else if (bat() === t) $('sbS').value = curSlot();
+  let kind = bat() === t ? 'PH' : 'DEF';
+  const setK = k => { kind = k; $('sbK').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.k === k)); };
+  setK(kind);
+  $('sbK').onclick = e => { const x = e.target.closest('button'); if (x) setK(x.dataset.k); };
+  if ($('bnC')) $('bnC').onclick = e => { const x = e.target.closest('[data-bn]'); if (!x) return; const p = b[+x.dataset.bn]; $('sbN').value = p.name; $('sbNo').value = p.no || ''; $('sbP').value = p.pos || ''; $('bnC').querySelectorAll('button').forEach(y => y.setAttribute('aria-pressed', y === x)); };
+  $('sbOk').onclick = () => { const n = $('sbN').value.trim(); if (!n) { $('sbN').focus(); return; } commit({ t: 'sub', team: t, slot: +$('sbS').value, kind, name: n, no: $('sbNo').value.trim(), pos: $('sbP').value.trim() }); };
+}
+/* 경기 중 라인업: 오타 수정·수비 위치 이동·교체·SUB 명단 */
+let luBench = 0;
+$('bLu').onclick = openLineup;
+function openLineup() {
+  if (!G) return;
+  const t = US(), team = G.teams[t], used = new Set(); S.slots[t].forEach(a => a.forEach(p => used.add(p.name))); S.pit[t].forEach(p => used.add(p.name));
+  const opt = v => POSLIST.map(x => '<option' + (x === (v || '') ? ' selected' : '') + '>' + x + '</option>').join('');
+  const rows = S.slots[t].map((a, s) => { const p = a[a.length - 1];
+    return '<tr><td>' + (s + 1) + '</td><td><select id="lpP' + s + '" aria-label="포지션">' + opt(p.pos) + '</select></td><td><input id="lpN' + s + '" value="' + esc(p.name) + '" aria-label="이름"></td><td><input id="lpO' + s + '" value="' + esc(p.no || '') + '" inputmode="numeric" aria-label="등번호"></td><td class="ac"><button class="btn" data-lsub="' + s + '">교체</button></td></tr>'; }).join('');
+  const cp = BS.curP(S, t), bs = S.slots[t].findIndex(a => { const x = a[a.length - 1]; return x.pos === 'P' && isSame(x, cp); }), ro = bs >= 0 ? ' readonly' : '';
+  const prow = '<tr class="prow"><td>투수</td><td><b>P</b></td><td><input id="lpPn" value="' + esc(cp.name) + '" aria-label="투수 이름"' + ro + '><div class="used">' + (bs >= 0 ? (bs + 1) + '번 타자와 같은 선수' : '타석에 서지 않음') + '</div></td><td><input id="lpPo" value="' + esc(cp.no || '') + '" inputmode="numeric" aria-label="투수 등번호"' + ro + '></td><td class="ac"><button class="btn" id="lpPc">교체</button></td></tr>';
+  const subs = team.subs || []; luBench = Math.max(subs.length + 1, 3);
+  const brow = (i, p) => { p = p || {}; return '<tr class="subr"><td>SUB</td><td><select id="lbP' + i + '" aria-label="포지션">' + opt(p.pos) + '</select></td><td><input id="lbN' + i + '" value="' + esc(p.name || '') + '" placeholder="이름" aria-label="이름">' + (p.name && used.has(p.name) ? '<div class="used">출전함</div>' : '') + '</td><td><input id="lbO' + i + '" value="' + esc(p.no || '') + '" inputmode="numeric" placeholder="번호" aria-label="등번호"></td><td class="ac"></td></tr>'; };
+  openSheet('라인업', '이름·번호를 고치면 지금까지의 기록에도 반영됩니다(오타 수정). 포지션을 바꾸면 수비 위치 이동으로 기록됩니다. 다른 선수가 들어가면 교체를 누르세요.',
+    '<div class="scroll"><table class="lu"><thead><tr><th>타순</th><th>포지션</th><th>이름</th><th>번호</th><th></th></tr></thead><tbody>' + rows + prow + '</tbody></table></div>' +
+    '<div id="lpWarn" style="color:var(--warn);font-size:14px;min-height:20px;margin-top:6px"></div><h3>SUB (후보)</h3><div class="scroll"><table class="lu"><tbody id="lbBody">' + Array.from({ length: luBench }, (_, i) => brow(i, subs[i])).join('') + '</tbody></table></div>' +
+    '<button class="btn" id="lbAdd" style="margin-top:8px">SUB 줄 추가</button>' +
+    '<div class="foot"><button class="btn" data-close>취소</button><button class="btn pri" id="luOk">저장</button></div>');
+  const chk = () => { const ps = S.slots[t].map((_, s) => $('lpP' + s).value).filter(x => x && !['DH', 'EH'].includes(x)), d = ps.filter((x, i) => ps.indexOf(x) !== i); $('lpWarn').textContent = d.length ? '포지션 중복: ' + [...new Set(d)].join(', ') + ' (저장은 됩니다)' : ''; };
+  $('shB').addEventListener('change', chk); chk();
+  $('lbAdd').onclick = () => { $('lbBody').insertAdjacentHTML('beforeend', brow(luBench, null)); luBench++; };
+  $('shB').querySelectorAll('[data-lsub]').forEach(b => b.onclick = () => { const s = +b.dataset.lsub; saveLineup(true); openSub(s); });
+  $('lpPc').onclick = () => { saveLineup(true); openPc(); };
+  $('luOk').onclick = () => { saveLineup(false); };
+}
+/* 오타 수정. 타자와 투수는 같은 사람일 때만(지명타자 없이 포지션 P) 함께 바뀝니다 */
+function pitcherSrc(t) { const i = S.pc[t]; return i === 0 ? G.teams[t].pitcher : G.events.filter(e => e.t === 'pc' && e.team === t)[i - 1]; }
+function isSame(x, p) { return x && p && x.name === p.name && (x.no || '') === (p.no || ''); }
+function renamePlayer(t, p, name, no) {
+  const team = G.teams[t], old = { name: p.name, no: p.no || '' }, set = x => { x.name = name; x.no = no; };
+  const src = typeof p.src === 'string' ? team.lineup[+p.src.slice(1)] : G.events[p.src];
+  if (src) set(src);
+  (team.subs || []).forEach(x => { if (isSame(x, old)) set(x); });
+  if (p.pos === 'P') { const ps = pitcherSrc(t); if (isSame(ps, old)) set(ps); }
+}
+function renamePitcher(t, cp, name, no) {
+  const old = { name: cp.name, no: cp.no || '' }, ps = pitcherSrc(t);
+  if (ps) { ps.name = name; ps.no = no; }
+  (G.teams[t].subs || []).forEach(x => { if (isSame(x, old)) { x.name = name; x.no = no; } });
+}
+function saveLineup(quiet) {
+  const t = US(), team = G.teams[t], moves = [];
+  let renamed = 0;
+  S.slots[t].forEach((a, s) => {
+    const p = a[a.length - 1], n = $('lpN' + s).value.trim() || p.name, o = $('lpO' + s).value.trim(), ps = $('lpP' + s).value;
+    if (n !== p.name || o !== (p.no || '')) { renamePlayer(t, p, n, o); renamed++; }
+    if (ps !== (p.pos || '')) {
+      if (!G.events.some(e => e.t === 'pa' || e.t === 'p' || e.t === 'run') && typeof p.src === 'string' && a.length === 1) team.lineup[+p.src.slice(1)].pos = ps;
+      else moves.push({ t: 'pos', team: t, slot: s, pos: ps });
+    }
+  });
+  const cp = BS.curP(S, t), pn = $('lpPn').value.trim() || cp.name, po = $('lpPo').value.trim();
+  if (!$('lpPn').readOnly && (pn !== cp.name || po !== (cp.no || ''))) { renamePitcher(t, cp, pn, po); renamed++; }
+  const subs = [];
+  for (let i = 0; i < luBench; i++) { const el = $('lbN' + i); if (!el) continue; const n = el.value.trim(); if (n) subs.push({ name: n, no: $('lbO' + i).value.trim(), pos: $('lbP' + i).value }); }
+  team.subs = subs;
+  moves.forEach(m => G.events.push(m)); if (moves.length) redo = [];
+  save(G); if (!quiet) closeSheet(); renderAll();
+  if (!quiet) toast('라인업 저장' + (moves.length ? ' · 위치 이동 ' + moves.length + '건 기록' : '') + (renamed ? ' · 이름·번호 ' + renamed + '건 수정' : ''));
+}
+$('bPc').onclick = () => openPc();
+function openPc() {
+  if (!G) return;
+  const t = US(), cur = BS.curP(S, t).name;
+  const roster = S.slots[t].map(a => a[a.length - 1]).concat(bench(t)).filter(p => p.name !== cur);
+  openSheet('투수 교체', G.teams[t].name + ' · 수비 시트에 새 투수 줄이 생깁니다. 지금 투수: ' + cur,
+    '<div class="sec"><b>라인업·SUB에서 고르기</b><div class="chips" id="pcC">' + roster.map((p, i) => '<button data-pi="' + i + '">' + esc(BS.pLabel(p)) + (p.pos ? ' · ' + esc(p.pos) : '') + '</button>').join('') + '</div></div>' +
+    '<div class="sec"><b>새 투수</b><div class="row"><input id="pcN" placeholder="이름" style="flex:2"><input id="pcNo" placeholder="등번호" inputmode="numeric" style="flex:1"></div></div>' +
+    '<div class="foot"><button class="btn" data-close>취소</button><button class="btn pri" id="pcOk">교체 기록</button></div>');
+  $('pcC').onclick = e => { const x = e.target.closest('[data-pi]'); if (!x) return; const p = roster[+x.dataset.pi]; $('pcN').value = p.name; $('pcNo').value = p.no || ''; $('pcC').querySelectorAll('button').forEach(y => y.setAttribute('aria-pressed', y === x)); };
+  $('pcOk').onclick = () => { const n = $('pcN').value.trim(); if (!n) { $('pcN').focus(); return; } commit({ t: 'pc', team: t, name: n, no: $('pcNo').value.trim() }); };
+}
+$('bEnd').onclick = () => openEnd('');
+function openEnd(reason) {
+  if (!G || S.over) return;
+  openSheet('경기 종료', '종료 후에도 되돌리기로 다시 열 수 있습니다.', '<div class="sec"><b>사유</b><input id="enR" value="' + esc(reason) + '" placeholder="시간 종료, 콜드 등"></div><div class="foot"><button class="btn" data-close>취소</button><button class="btn red" id="enOk">경기 종료 기록</button></div>');
+  $('enOk').onclick = () => commit({ t: 'end', reason: $('enR').value.trim() });
+}
+
+/* ---------- 박스스코어 · 내보내기 ---------- */
+const BCOL = [['PA', '타석'], ['AB', '타수'], ['R', '득점'], ['H', '안타'], ['D', '2루타'], ['T', '3루타'], ['HR', '홈런'], ['RBI', '타점'], ['BB', '볼넷'], ['HBP', '사구'], ['SO', '삼진'], ['SB', '도루'], ['CS', '도루실패'], ['SAC', '희생']];
+const PCOL = [['IP', '이닝'], ['BF', '타자'], ['NP', '투구수(T)'], ['PS', 'S'], ['PB', 'B'], ['H', '피안타'], ['HR', '피홈런'], ['BB', '볼넷'], ['HBP', '사구'], ['SO', '삼진'], ['R', '실점']];
+const ip = o => Math.floor(o / 3) + (o % 3 ? '.' + (o % 3) : '');
+const avg = (h, ab) => ab ? (h / ab).toFixed(3).replace(/^0/, '') : '-';
+function batRows(t) { return S.batKeys.map(k => S.bat[k]).filter(b => b.t === t).sort((a, b) => a.s - b.s); }
+function renderBox() {
+  if (!G) { $('box').innerHTML = '<p class="small">경기를 먼저 고르세요.</p>'; return; }
+  let h = '<div class="scroll">' + lineSmall() + '</div>';
+  [0, 1].forEach(t => {
+    const rows = batRows(t), sum = k => rows.reduce((x, r) => x + r[k], 0);
+    h += '<h3>' + esc(G.teams[t].name) + ' 타격</h3><div class="scroll"><table><thead><tr><th>타순</th><th class="l">선수</th>' + BCOL.map(c => '<th>' + c[1] + '</th>').join('') + '<th>타율</th></tr></thead><tbody>' +
+      rows.map(r => '<tr><td>' + (r.s + 1) + '</td><td class="l">' + esc(r.name) + (r.no !== '' ? ' #' + esc(r.no) : '') + '</td>' + BCOL.map(c => '<td>' + r[c[0]] + '</td>').join('') + '<td>' + avg(r.H, r.AB) + '</td></tr>').join('') +
+      '<tr style="font-weight:700"><td></td><td class="l">합계</td>' + BCOL.map(c => '<td>' + sum(c[0]) + '</td>').join('') + '<td>' + avg(sum('H'), sum('AB')) + '</td></tr></tbody></table></div>';
+    h += '<h3>' + esc(G.teams[t].name) + ' 투수</h3><div class="scroll"><table><thead><tr><th class="l">투수</th>' + PCOL.map(c => '<th>' + c[1] + '</th>').join('') + '</tr></thead><tbody>' +
+      S.pit[t].map(p => '<tr><td class="l">' + esc(BS.pLabel(p)) + '</td>' + PCOL.map(c => '<td>' + (c[0] === 'IP' ? ip(p.outs) : ['NP', 'PS', 'PB'].includes(c[0]) && !BS.tracked(G, 1 - t) ? '-' : p[c[0]]) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
+  });
+  $('box').innerHTML = h;
+  document.querySelectorAll('#v-box .dl').forEach(b => b.hidden = !dl);
+}
+const tsv = rows => rows.map(r => r.map(v => String(v == null ? '' : v).replace(/[\t\n]/g, ' ')).join('\t')).join('\n');
+const csv = rows => '\ufeff' + rows.map(r => r.map(v => { v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',')).join('\n');
+function batTable() {
+  const head = ['날짜', '대회', '상대', '팀', '타순', '이름', '등번호'].concat(BCOL.map(c => c[1]));
+  const rows = [head];
+  [US()].forEach(t => batRows(t).forEach(r => rows.push([G.meta.date, G.meta.league || '', G.teams[1 - t].name, G.teams[t].name, r.s + 1, r.name, r.no].concat(BCOL.map(c => r[c[0]])))));
+  return rows;
+}
+function pitTable() {
+  const rows = [['날짜', '상대', '팀', '투수', '등번호'].concat(PCOL.map(c => c[1]))];
+  [US()].forEach(t => S.pit[t].forEach(p => rows.push([G.meta.date, G.teams[1 - t].name, G.teams[t].name, p.name, p.no].concat(PCOL.map(c => c[0] === 'IP' ? ip(p.outs) : p[c[0]])))));
+  return rows;
+}
+function logTable() { return [['이닝', '기호', '내용', '메모']].concat(S.log.filter(l => l.kind !== 'half').map(l => [l.half || '', l.sym || '', l.text, l.memo || ''])); }
+function offTable(t) {
+  const n = S.slots[t].length; let K = 1; for (let s = 0; s < n; s++) K = Math.max(K, S.paN[t + ':' + s] || 0);
+  const rows = [['타순', '포지션', '이름'].concat(Array.from({ length: K }, (_, i) => [(i + 1) + '타석', '주루·타점']).flat(), ['총계', '비고'])];
+  for (let s = 0; s < n; s++) {
+    const a = S.slots[t][s], r = [s + 1, a[0].pos || '', a.map(p => p.name).join(' / ')];
+    for (let k = 1; k <= K; k++) { const c = S.cells.find(x => x.t === t && x.s === s && x.pa === k); r.push(c ? (c.pi > 0 && !S.cells.some(x => x.t === t && x.s === s && x.pi === c.pi && x.pa < c.pa) ? '[' + (KIND[(a[c.pi] || {}).kind] || '교체') + ' ' + (a[c.pi] || {}).name + '] ' : '') + c.text : '', c ? sideText(c, true).replace(/<br>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : ''); }
+    r.push(slotTotals(t, s), S.cells.filter(c => c.t === t && c.s === s && c.memo).map(c => c.memo).join(' / '));
+    rows.push(r);
+  }
+  return rows;
+}
+function defTable(t) {
+  const f = 1 - t, segs = S.seg[t].filter(g => g.cells.length || g.T); let M = 1; segs.forEach(g => M = Math.max(M, g.cells.length));
+  const rows = [['이닝', '투수'].concat(Array.from({ length: M }, (_, i) => [(i + 1) + ' 투구', '타순', '결과']).flat(), ['S', 'B', 'T', '4사구', 'K', 'H', '실점'])];
+  segs.forEach(g => { const r = [g.inn, S.pit[f][g.p].name]; for (let k = 0; k < M; k++) { const c = S.cells[g.cells[k]]; r.push(c ? c.seq + (c.scored ? ' ✓' : '') : '', c ? c.s + 1 : '', c ? c.text : ''); } rows.push(r.concat([g.S, g.B, g.T, g.BB, g.K, g.H, g.R])); });
+  rows.push([]); rows.push(['투수', '이닝', '실점', '자책', 'S', 'B', 'T', '4사구', 'K', 'H']);
+  const er = G.meta.er || {};
+  S.pit[f].forEach((p, i) => rows.push([p.name, ip(p.outs), p.R, er[f + ':' + i] || '', p.PS, p.PB, p.NP, p.BB + p.HBP, p.SO, p.H]));
+  if (G.meta.defNote) rows.push([], ['수비 코멘트', G.meta.defNote]);
+  return rows;
+}
+$('bXp').onclick = () => openExport(false);
+$('v-box').addEventListener('click', async e => {
+  const b = e.target.closest('[data-x]'); if (!b || !G) return;
+  const x = b.dataset.x, base = G.meta.date + '_' + G.teams[0].name + '_vs_' + G.teams[1].name;
+  if (x === 'off') copy(tsv(offTable(US())), '공격 시트');
+  if (x === 'def') copy(tsv(defTable(THEM())), '수비 시트');
+  if (x === 'bat') copy(tsv(batTable()), '타자 기록');
+  if (x === 'pit') copy(tsv(pitTable()), '투수 기록');
+  if (x === 'log') copy(tsv(logTable()), '플레이 로그');
+  if (x === 'json') copy(JSON.stringify(G), '백업');
+  if ((x === 'csv' || x === 'jsonf') && dl) {
+    try { await dl.save(x === 'csv' ? { filename: base + '_타자.csv', data: csv(batTable()) } : { filename: base + '.json', data: JSON.stringify(G, null, 1) }); }
+    catch (er) { toast('저장이 취소되었거나 막혔습니다'); }
+  }
+});
+
+/* ---------- 이미지 · 엑셀 내보내기 ---------- */
+let exporting = false;
+const LIBS = { html2canvas: 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js', ExcelJS: 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js' };
+function loadLib(name) {
+  if (window[name]) return Promise.resolve(window[name]);
+  return new Promise((ok, no) => { const s = document.createElement('script'); s.src = LIBS[name]; s.onload = () => window[name] ? ok(window[name]) : no(new Error(name)); s.onerror = () => no(new Error(name)); document.head.appendChild(s); });
+}
+const inArtifact = () => !!(window.claude && window.claude.use);
+const safeName = s => String(s).replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, ' ').trim();
+function baseName() { return safeName(G.meta.date + '_vs_' + G.teams[THEM()].name); }
+async function saveFile(filename, blob) {
+  if (dl) {
+    try { await dl.save({ filename, data: blob }); toast('저장했습니다: ' + filename); return true; }
+    catch (e) { if (e && e.code === 'declined') { toast('저장을 취소했습니다'); return true; } if (e && e.code === 'rate_limited') { toast('잠시 후 다시 눌러 주세요'); return true; } }
+  }
+  if (inArtifact()) return false;
+  try {
+    const u = URL.createObjectURL(blob), x = document.createElement('a');
+    x.href = u; x.download = filename; document.body.appendChild(x); x.click(); x.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 5000); toast('저장했습니다: ' + filename); return true;
+  } catch (e) { return false; }
+}
+function xpHead(title) {
+  const m = G.meta, a = BS.total(S.runs[0]), b = BS.total(S.runs[1]);
+  return '<div class="xph"><b>' + esc(G.teams[US()].name) + ' vs ' + esc(G.teams[THEM()].name) + ' · ' + esc(title) + '</b><span>' + esc(m.date) + (m.time ? ' ' + esc(m.time) : '') + ' · ' + (US() ? '말공' : '초공') + (m.league ? ' · ' + esc(m.league) : '') + ' · ' + esc(G.teams[0].name) + ' ' + a + ' : ' + b + ' ' + esc(G.teams[1].name) + (S.over ? ' (종료)' : ' (진행 중)') + '</span></div>';
+}
+function pitSummaryHTML(f) {
+  const er = G.meta.er || {};
+  return '<table class="ps"><thead><tr><th class="l">투수</th><th>이닝</th><th>실점</th><th>자책</th><th>S</th><th>B</th><th>T</th><th>4사구</th><th>K</th><th>H</th></tr></thead><tbody>' +
+    S.pit[f].map((p, i) => '<tr><td class="nm">' + esc(BS.pLabel(p)) + '</td><td>' + ip(p.outs) + '</td><td>' + p.R + '</td><td>' + esc(er[f + ':' + i] != null ? er[f + ':' + i] : '') + '</td><td>' + p.PS + '</td><td>' + p.PB + '</td><td><b>' + p.NP + '</b></td><td>' + (p.BB + p.HBP) + '</td><td>' + p.SO + '</td><td>' + p.H + '</td></tr>').join('') + '</tbody></table>';
+}
+function buildExport(kind) {
+  exporting = true;
+  let body;
+  try {
+    body = kind === 'off' ? xpHead('공격 시트') + offSheet(US())
+      : xpHead('수비 시트 · 투수 기록') + defSheet(THEM()) + '<h3>투수 요약</h3>' + pitSummaryHTML(US()) + (G.meta.defNote ? '<h3>수비 코멘트</h3><p class="xpn">' + esc(G.meta.defNote) + '</p>' : '');
+  } finally { exporting = false; }
+  const box = document.createElement('div'); box.className = 'xpbox'; box.innerHTML = body; return box;
+}
+async function makeImage(kind) {
+  const h2c = await loadLib('html2canvas');
+  const box = buildExport(kind); document.body.appendChild(box);
+  try { if (document.fonts && document.fonts.ready) await document.fonts.ready; const c = await h2c(box, { scale: 2, backgroundColor: '#ffffff', logging: false }); return await new Promise(r => c.toBlob(r, 'image/png')); }
+  finally { box.remove(); }
+}
+async function exportImage(kind, btn) {
+  const lbl = btn && btn.textContent; if (btn) { btn.disabled = true; btn.textContent = '만드는 중…'; }
+  try {
+    const blob = await makeImage(kind), name = baseName() + (kind === 'off' ? '_공격시트.png' : '_수비시트.png');
+    const ok = await saveFile(name, blob);
+    const url = URL.createObjectURL(blob);
+    $('xpPrev').innerHTML = '<p class="small">' + (ok ? '저장 창이 안 떴다면 ' : '이 화면에서는 파일로 저장할 수 없어요. ') + '아래 이미지를 길게 눌러 사진에 저장하거나 공유하세요.</p><img alt="' + (kind === 'off' ? '공격 시트' : '수비 시트') + ' 이미지" src="' + url + '">';
+  } catch (e) { toast('이미지를 만들지 못했습니다(인터넷 연결 확인)'); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = lbl; } }
+}
+async function exportXlsx(btn) {
+  const lbl = btn && btn.textContent; if (btn) { btn.disabled = true; btn.textContent = '만드는 중…'; }
+  try {
+    const X = await loadLib('ExcelJS'), wb = new X.Workbook();
+    const thin = { style: 'thin', color: { argb: 'FF9AA5A0' } }, border = { top: thin, left: thin, bottom: thin, right: thin };
+    const head = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE7F1EA' } };
+    const sheet = (name, rows, opt) => {
+      const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', xSplit: opt.fx || 0, ySplit: opt.fy || 0 }] });
+      rows.forEach(r => ws.addRow(r));
+      ws.eachRow((row, i) => row.eachCell({ includeEmpty: false }, c => {
+        c.alignment = { vertical: 'middle', horizontal: typeof c.value === 'number' ? 'center' : 'left', wrapText: true };
+        if (!opt.plain || !opt.plain.includes(i)) c.border = border;
+        if ((opt.heads || []).includes(i)) { c.fill = head; c.font = { bold: true }; }
+      }));
+      ws.columns.forEach((col, i) => { let w = 6; col.eachCell({ includeEmpty: false }, c => { w = Math.max(w, Math.min(40, String(c.value == null ? '' : c.value).length * 1.6 + 2)); }); col.width = (opt.widths && opt.widths[i]) || w; });
+      return ws;
+    };
+    const m = G.meta, N = Math.max(1, S.runs[0].length, S.runs[1].length);
+    const info = [[G.teams[US()].name + ' vs ' + G.teams[THEM()].name], ['날짜', m.date + (m.time ? ' ' + m.time : ''), '공격', US() ? '말공' : '초공', '개요', m.league || ''], []];
+    const line = [['팀'].concat(Array.from({ length: N }, (_, i) => (i + 1) + '회'), ['R', 'H', 'E', 'B'])].concat([0, 1].map(t => [G.teams[t].name].concat(Array.from({ length: N }, (_, i) => S.runs[t][i] == null ? '' : S.runs[t][i]), [BS.total(S.runs[t]), S.hits[t], S.errs[t], S.bb4[t]])));
+    const off = offTable(US());
+    const w1 = sheet('공격 시트', info.concat(line, [[]], off), { heads: [4, 8], plain: [1, 2, 3, 7], fy: 8, fx: 3 });
+    w1.getCell('A1').font = { bold: true, size: 14 };
+    const def = defTable(THEM());
+    const w2 = sheet('수비 시트', info.concat(def), { heads: [4, 4 + def.findIndex(r => r[0] === '투수')], plain: [1, 2, 3], fy: 4, fx: 2 });
+    w2.getCell('A1').font = { bold: true, size: 14 };
+    sheet('타자 기록', batTable(), { heads: [1], fy: 1 });
+    sheet('투수 기록', pitTable(), { heads: [1], fy: 1 });
+    sheet('플레이 로그', logTable(), { heads: [1], fy: 1, widths: [8, 12, 60, 30] });
+    const buf = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const ok = await saveFile(baseName() + '_기록.xlsx', blob);
+    if (!ok) toast('이 화면에서는 파일 저장이 안 됩니다. Claude에 로그인해 열거나 독립 실행판을 쓰세요');
+  } catch (e) { toast('엑셀을 만들지 못했습니다(인터넷 연결 확인)'); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = lbl; } }
+}
+function openExport(ended) {
+  if (!G) return;
+  openSheet(ended ? '경기 종료 · 기록 내보내기' : '기록 내보내기', G.teams[0].name + ' ' + BS.total(S.runs[0]) + ' : ' + BS.total(S.runs[1]) + ' ' + G.teams[1].name + ' · 표 형태 그대로 이미지와 엑셀로 저장합니다.',
+    '<div class="exp"><button class="btn pri" id="xpOff">공격 시트 이미지</button><button class="btn pri" id="xpDef">수비 시트 이미지</button><button class="btn pri" id="xpX">엑셀(.xlsx) 저장</button></div><div id="xpPrev" class="xpprev"></div><div class="foot"><button class="btn" data-close>닫기</button><span></span></div>');
+  $('xpOff').onclick = e => exportImage('off', e.currentTarget);
+  $('xpDef').onclick = e => exportImage('def', e.currentTarget);
+  $('xpX').onclick = e => exportXlsx(e.currentTarget);
+}
+
+/* ---------- 로그 ---------- */
+function renderLog() {
+  if (!G) { $('log').innerHTML = '<li class="small">경기를 먼저 고르세요.</li>'; return; }
+  let h = '', lastHalf = '';
+  S.log.forEach(l => {
+    if (l.kind === 'half') return;
+    if (l.half && l.half !== lastHalf) { h += '<li class="half">' + esc(l.half) + '</li>'; lastHalf = l.half; }
+    h += '<li><span class="s">' + esc(l.sym || '') + '</span><span>' + esc(l.text) + (l.outs != null ? ' <span class="small">(' + l.outs + '아웃)</span>' : '') +
+      (l.memo ? '<span class="mm">' + esc(l.memo) + '</span>' : '') + (l.i != null ? '<button class="ed" data-i="' + l.i + '">메모 ' + (l.memo ? '수정' : '추가') + '</button>' : '') + '</span></li>';
+  });
+  $('log').innerHTML = h || '<li class="small">아직 기록이 없습니다.</li>';
+}
+$('log').addEventListener('click', e => {
+  const b = e.target.closest('[data-i]'); if (!b) return;
+  const ev = G.events[+b.dataset.i], key = ev.t === 'memo' ? 'text' : 'memo';
+  openSheet('메모 ' + evName(ev), '', '<textarea id="lM">' + esc(ev[key] || '') + '</textarea><div class="foot"><button class="btn" data-close>닫기</button><button class="btn pri" id="lOk">저장</button></div>');
+  $('lOk').onclick = () => { const v = $('lM').value.trim(); if (v) ev[key] = v; else if (key === 'memo') delete ev.memo; save(G); closeSheet(); renderAll(); };
+});
+
+/* ---------- 용어집 ---------- */
+function renderGloss() {
+  if ($('gl').dataset.done) return;
+  $('posg').innerHTML = FPOS.map(([n, k]) => '<div><b>' + n + '</b>' + esc(BS.POS[n]) + '</div>').join('');
+  $('gl').innerHTML = '<thead><tr><th class="l">기호</th><th class="l">명칭</th><th class="l">언제·어떻게</th><th class="l">예시</th><th>타수</th></tr></thead><tbody>' +
+    BS.CODES.map(d => '<tr><td>' + esc(d.sym) + '</td><td>' + esc(d.ko) + '</td><td>' + esc(d.desc) + '</td><td>' + esc(d.ex) + '</td><td>' + (d.ab ? '포함' : '제외') + '</td></tr>').join('') + '</tbody>';
+  $('gl2').innerHTML = '<thead><tr><th class="l">기호</th><th class="l">명칭</th><th class="l">설명</th></tr></thead><tbody>' +
+    BS.RUNS.map(d => '<tr><td>' + esc(d.sym) + '</td><td>' + esc(d.ko) + '</td><td>' + esc(d.desc) + '</td></tr>').join('') + '</tbody>';
+  $('errList').innerHTML = ['한 이닝에 아웃 4개 이상', '낫아웃 불성립(1루 주자 있음 + 2아웃 미만)인데 낫아웃 생존·아웃 기록', '한 베이스에 주자 2명, 주자 역주행, 앞 주자 추월', '볼넷·사구에서 밀려나는 주자가 진루하지 않음', '2아웃 희생플라이, 득점 없는 희생플라이, 주자 없는 희생번트', '병살·삼중살인데 아웃 수나 주자 수가 맞지 않음', '홈런인데 홈인하지 않은 주자', '아웃 기록인데 타자가 살아 있음(→ 실책·야수선택으로)', '득점보다 많은 타점, 주자 없는데 도루·폭투']
+    .map(x => '<li>' + esc(x) + '</li>').join('');
+  $('gl').dataset.done = 1;
+}
+
+/* ---------- 경기 목록 · 새 경기 ---------- */
+function renderGames() {
+  $('storeNote').textContent = db ? '팀 공유 저장소에 저장됩니다. 이 페이지를 공유받은 팀원도 같은 목록을 봅니다. 한 경기는 한 기기에서만 기록하세요.' : '지금은 이 기기(브라우저)에만 저장됩니다. 경기가 끝나면 각 경기의 "보내기"를 눌러 복사한 내용을 기록 담당에게 카톡 등으로 보내 주세요. 받은 사람은 "백업 불러오기"에 붙여 넣으면 됩니다.';
+  const list = Object.values(games).sort((a, b) => (b.meta.date || '').localeCompare(a.meta.date || '') || (b.updated || 0) - (a.updated || 0));
+  $('games').innerHTML = list.length ? list.map(g => {
+    const s = BS.replay(g), sc = BS.total(s.runs[0]) + ' : ' + BS.total(s.runs[1]), us = g.us || 0;
+    return '<li class="' + (G && g.id === G.id ? 'cur' : '') + '"><div class="t"><b>' + esc(g.meta.date) + ' vs ' + esc(g.teams[1 - us].name) + ' (' + (us ? '말공' : '초공') + ')' + (g.demo ? ' · 예시' : '') + '</b><span class="small">' + esc(g.meta.league || '') + ' · ' + sc + ' · ' + (s.over ? '종료' : BS.halfLabel(s.inning, s.half) + ' 진행 중') + '</span></div>' +
+      '<button class="btn pri" data-open="' + esc(g.id) + '">열기</button>' + (g.demo ? '' : '<button class="btn" data-send="' + esc(g.id) + '">보내기</button>') + '<button class="btn" data-del="' + esc(g.id) + '">삭제</button></li>';
+  }).join('') : '<li class="small">저장된 경기가 없습니다.</li>';
+  if (!$('ngDate').value) $('ngDate').value = today();
+}
+$('games').addEventListener('click', e => {
+  const o = e.target.closest('[data-open]'), d = e.target.closest('[data-del]'), sd = e.target.closest('[data-send]');
+  if (sd) { const g = games[sd.dataset.send]; copy('[야구기록] ' + g.meta.date + ' vs ' + g.teams[1 - (g.us || 0)].name + '\n' + JSON.stringify(g), '경기 기록(보내기용)'); return; }
+  if (o) { G = games[o.dataset.open]; redo = []; overrideSlot = null; tab = null; lastHalfKey = ''; show('rec'); }
+  if (d) {
+    const g = games[d.dataset.del];
+    openSheet('경기 삭제', g.meta.date + ' ' + g.teams[0].name + ' vs ' + g.teams[1].name + ' 기록을 지웁니다. 되돌릴 수 없습니다.', '<div class="foot"><button class="btn" data-close>취소</button><button class="btn red" id="delOk">영구 삭제</button></div>');
+    $('delOk').onclick = async () => {
+      const id = g.id; delete games[id]; lsDel(id); if (G && G.id === id) G = null;
+      if (db && !g.demo) { try { await db.doc('games/' + id).delete(); } catch (er) { toast('공유 저장소에서 삭제 실패'); } }
+      closeSheet(); renderAll();
+    };
+  }
+});
+$('bReload').onclick = () => { if (db) { setSync('불러오는 중'); loadRemote(); } else renderGames(); };
+$('bImport').onclick = () => {
+  openSheet('백업 불러오기', '받은 경기 기록("보내기"로 복사한 글 전체)을 그대로 붙여 넣거나 백업 파일을 고르세요.', '<textarea id="imT" style="min-height:160px"></textarea><input type="file" id="imF" accept=".json,application/json" style="margin-top:8px"><div class="foot"><button class="btn" data-close>취소</button><button class="btn pri" id="imOk">불러오기</button></div>');
+  $('imF').onchange = async e => { const f = e.target.files[0]; if (f) $('imT').value = await f.text(); };
+  $('imOk').onclick = () => {
+    try {
+      const txt = $('imT').value, s = txt.indexOf('{'), g = JSON.parse(txt.slice(s, txt.lastIndexOf('}') + 1));
+      if (!g || !g.teams || !g.events || !g.meta) throw 0;
+      g.id = g.id || 'g' + Date.now().toString(36); delete g.demo; BS.replay(g);
+      const had = games[g.id]; save(g); G = g; closeSheet(); show('rec');
+      toast(had ? '같은 경기를 새 기록으로 바꿨습니다' : '불러왔습니다' + (db ? ' · 팀 공유 저장소에 저장' : ''));
+    } catch (er) { toast('백업 형식이 아닙니다'); }
+  };
+
+};
+const POSLIST = ['', 'P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH', 'EH'];
+let subRows = 5, pLinked = false;
+function luRow(kind, i, p) {
+  p = p || {};
+  const id = kind + i;
+  return '<tr class="' + (kind === 'sub' ? 'subr' : '') + '"><td>' + (kind === 'lu' ? i + 1 : 'SUB') + '</td><td><select id="' + id + 'p" aria-label="포지션">' + POSLIST.map(x => '<option' + (x === (p.pos || '') ? ' selected' : '') + '>' + x + '</option>').join('') + '</select></td>' +
+    '<td><input id="' + id + 'n" value="' + esc(p.name || '') + '" placeholder="이름" aria-label="이름" autocomplete="off"></td><td><input id="' + id + 'o" value="' + esc(p.no || '') + '" inputmode="numeric" placeholder="번호" aria-label="등번호" autocomplete="off"></td></tr>';
+}
+function pitRow(p) {
+  p = p || {};
+  return '<tr class="prow"><td>투수</td><td><b>P</b></td><td><input id="luPn" value="' + esc(p.name || '') + '" placeholder="선발 투수" aria-label="선발 투수 이름" autocomplete="off"><div class="used" id="luPmode"></div></td><td><input id="luPo" value="' + esc(p.no || '') + '" inputmode="numeric" placeholder="번호" aria-label="선발 투수 등번호" autocomplete="off"></td></tr>';
+}
+function buildLineupForm(lineup, subs, pitcher) {
+  pLinked = false;
+  $('luBody').innerHTML = Array.from({ length: 9 }, (_, i) => luRow('lu', i, lineup && lineup[i])).join('') + pitRow(pitcher);
+  subRows = Math.max(5, subs ? subs.length : 0);
+  $('subBody').innerHTML = Array.from({ length: subRows }, (_, i) => luRow('sub', i, subs && subs[i])).join('');
+  refreshPitchers();
+}
+function readRow(id) { const n = $(id + 'n').value.trim(); return n ? { name: n, no: $(id + 'o').value.trim(), pos: $(id + 'p').value } : null; }
+function readLineup() {
+  const lineup = Array.from({ length: 9 }, (_, i) => readRow('lu' + i) || { name: '선수' + (i + 1), no: '', pos: $('lu' + i + 'p').value });
+  const subs = Array.from({ length: subRows }, (_, i) => readRow('sub' + i)).filter(Boolean);
+  return { lineup, subs };
+}
+/* 투수 줄: 지명타자 없이 타순에 P가 있으면 그 선수와 같은 사람(잠김). 지명타자가 있으면 투수는 타순 밖에서 따로 입력 */
+function refreshPitchers() {
+  const { lineup } = readLineup(), hasDH = lineup.some(p => p.pos === 'DH'), bp = lineup.find(p => p.pos === 'P' && !/^선수\d+$/.test(p.name));
+  const link = !hasDH && !!bp, n = $('luPn'), o = $('luPo');
+  if (link) { n.value = bp.name; o.value = bp.no; }
+  else if (pLinked) { n.value = ''; o.value = ''; }
+  pLinked = link; n.readOnly = o.readOnly = link;
+  n.placeholder = hasDH ? '지명타자 사용: 투수 이름 입력' : '타순에 P를 지정하거나 직접 입력';
+  const pos = lineup.map(p => p.pos).filter(x => x && !['DH', 'EH'].includes(x)), dup = pos.filter((x, i) => pos.indexOf(x) !== i);
+  const w = [];
+  if (dup.length) w.push('포지션 중복: ' + [...new Set(dup)].join(', '));
+  if (hasDH && lineup.some(p => p.pos === 'P')) w.push('지명타자를 쓰면 투수는 타순에 넣지 않습니다');
+  if (!hasDH && !lineup.some(p => p.pos === 'P')) w.push('지명타자가 없으면 타순에 P가 있어야 합니다');
+  if (!n.value.trim()) w.push('투수 칸이 비어 있습니다');
+  $('luWarn').textContent = w.join(' · ');
+  $('luPmode').textContent = link ? '타순의 P와 같은 선수' : hasDH ? '지명타자 사용 · 타석에 서지 않음' : '';
+}
+$('ng').addEventListener('change', e => { if (e.target.closest('.lu')) refreshPitchers(); });
+$('ng').addEventListener('input', e => {
+  if (e.target.id === 'luPn' || e.target.id === 'luPo') { refreshPitchers(); return; }
+  if (e.target.closest('.lu') && (e.target.id.endsWith('n') || e.target.id.endsWith('o'))) { clearTimeout(refreshPitchers.t); refreshPitchers.t = setTimeout(() => refreshPitchers(), 400); }
+});
+$('subAdd').onclick = () => { $('subBody').insertAdjacentHTML('beforeend', luRow('sub', subRows, null)); subRows++; };
+buildLineupForm();
+$('ngLast').onclick = () => {
+  const ours = Object.values(games).filter(g => !g.demo && g.us != null).sort((a, b) => (b.meta.date || '').localeCompare(a.meta.date || ''))[0];
+  if (!ours) { toast('불러올 지난 경기가 없습니다'); return; }
+  const tm = ours.teams[ours.us];
+  $('ngUs').value = tm.name;
+  buildLineupForm(tm.lineup, tm.subs, tm.pitcher);
+  toast(ours.meta.date + ' 경기 라인업을 불러왔습니다');
+};
+$('ng').addEventListener('submit', e => {
+  e.preventDefault();
+  const home = +$('ngHome').value, { lineup, subs } = readLineup();
+  const pn = $('luPn').value.trim();
+  if (!pn) { $('luPn').focus(); toast('투수 칸을 채워 주세요'); return; }
+  const us = { name: $('ngUs').value.trim() || '우리 팀', lineup, subs, pitcher: { name: pn, no: $('luPo').value.trim() } };
+  const n = Math.min(15, Math.max(7, +$('ngOppN').value || 9));
+  const th = { name: $('ngThem').value.trim() || '상대 팀', lineup: Array.from({ length: n }, (_, i) => ({ name: (i + 1) + '번', no: '', pos: '' })), pitcher: { name: '상대 투수', no: '' } };
+  const g = { id: 'g' + Date.now().toString(36), meta: { date: $('ngDate').value || today(), time: $('ngHH').value ? $('ngHH').value + ':' + ($('ngMM').value || '00') : '', league: $('ngLeague').value.trim(), trackDef: $('ngTrackDef').checked, trackOff: $('ngTrackOff').checked, quick: $('ngQuick').checked }, us: home, teams: home ? [th, us] : [us, th], events: [], created: Date.now() };
+  save(g); G = g; redo = []; overrideSlot = null; tab = null; lastHalfKey = ''; $('ng').reset(); $('ngUs').value = us.name; buildLineupForm(); show('rec');
+  toast(home ? '말공: 수비 시트로 시작합니다' : '초공: 공격 시트로 시작합니다');
+});
+
+/* ---------- 예시 경기 ---------- */
+$('bDemo').onclick = makeDemo;
+function makeDemo() {
+  const pos = ['2B', 'SS', '3B', 'C', '1B', 'LF', 'P', 'RF', 'CF'];
+  const us = { name: '클래스', lineup: pos.map((p, i) => ({ name: '선수' + (i + 1), no: '', pos: p })), subs: [{ name: '정현우', no: '', pos: 'P' }, { name: '후보1', no: '', pos: '' }, { name: '후보2', no: '', pos: '' }], pitcher: { name: '이근영', no: '' } };
+  const th = { name: '상대 팀', lineup: Array.from({ length: 9 }, (_, i) => ({ name: (i + 1) + '번', no: '', pos: '' })), pitcher: { name: '상대 투수', no: '' } };
+  const g = { id: 'demo' + Date.now().toString(36), demo: true, meta: { date: today(), league: '예시 경기', trackDef: true, trackOff: false, quick: true }, us: 1, teams: [th, us], events: [], created: Date.now() };
+  const pa = (seq, code, o) => { for (const k of seq) g.events.push({ t: 'p', k }); const s = BS.replay(g), d = BS.defaults(s, code), ev = Object.assign({ t: 'pa', code, mv: d.mv, bTo: d.bTo }, o || {}); const v = BS.validate(s, ev, g); if (v.autoNoRun) ev.noRun = true; ev.rbi = ev.noRun ? 0 : BS.autoRBI(s, ev); g.events.push(ev); };
+  const run = (code, mv) => g.events.push({ t: 'run', code, mv });
+  // 1회초 수비 (첨부 기록지 1회와 같은 투구)
+  pa('BBBS', '1B'); pa('SBBSB', 'K'); pa('B', '1B', { mv: { 1: 3 } }); pa('SSFB', 'K'); pa('BS', '1B', { mv: { 1: 4, 3: 4 } }); pa('BBSBF', 'BB'); pa('SSB', 'GO', { fld: '6-3' });
+  // 1회말 공격
+  pa('', 'BB'); run('SB', { 1: 2 }); pa('', 'BB'); run('WP', { 2: 3, 1: 2 }); pa('', 'GO', { fld: '6-3', mv: { 3: 4, 2: 3 } }); pa('', 'BB');
+  g.events[g.events.length - 1].memo = '풀카운트 승부';
+  save(g); G = g; redo = []; overrideSlot = null; tab = null; lastHalfKey = ''; show('rec'); toast('예시 경기: 이 기기에만 저장됩니다');
+}
+
+/* ---------- 시작 ---------- */
+let hotReady = false;
+function hotSnap() { if (hotReady) try { window.claude?.hot?.snapshot(() => ({ gid: G && G.id, view })); } catch (e) { } }
+function start(data) {
+  games = lsAll();
+  if (data && data.gid && games[data.gid]) G = games[data.gid];
+  if (!G) { const list = Object.values(games).sort((a, b) => (b.updated || 0) - (a.updated || 0)); G = list[0] || null; }
+  hotReady = true;
+  show(data && data.view || (G ? 'rec' : 'games'));
+  setSync('이 기기에 저장');
+  const use = window.claude && window.claude.use;
+  if (use) {
+    Promise.resolve(use('db')).then(x => { db = x; if (db) { setSync('공유 저장소 연결 중'); loadRemote(); } else renderGames(); }).catch(() => { });
+    Promise.resolve(use('downloads')).then(x => { dl = x; if (view === 'box') renderBox(); }).catch(() => { });
+  }
+}
+try { window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {}); } catch (e) { start({}); }
+}
