@@ -93,7 +93,7 @@ function cur(S, t, s) { const a = S.slots[t][s]; return a[a.length - 1]; }
 function pLabel(p) { return (p.name || '?') + (p.no !== '' && p.no != null ? ' #' + p.no : ''); }
 function getBat(S, t, s) {
   const p = cur(S, t, s), k = t + '|' + s + '|' + p.name + '|' + p.no;
-  if (!S.bat[k]) { S.bat[k] = { t, s, name: p.name, no: p.no, pos: p.pos || '', PA: 0, AB: 0, R: 0, H: 0, D: 0, T: 0, HR: 0, RBI: 0, BB: 0, HBP: 0, SO: 0, SB: 0, CS: 0, SAC: 0 }; S.batKeys.push(k); }
+  if (!S.bat[k]) { S.bat[k] = { t, s, name: p.name, no: p.no, pos: p.pos || '', PA: 0, AB: 0, R: 0, H: 0, D: 0, T: 0, HR: 0, RBI: 0, BB: 0, HBP: 0, SO: 0, SB: 0, CS: 0, SAC: 0, SF: 0 }; S.batKeys.push(k); }
   return S.bat[k];
 }
 function curP(S, f) { return S.pit[f][S.pc[f]]; }
@@ -146,6 +146,7 @@ function applyPA(S, ev, game, idx) {
   if (ev.code === 'HBP') { B.HBP++; P.HBP++; }
   if (d.so) { B.SO++; P.SO++; }
   if (d.sac) B.SAC++;
+  if (ev.code === 'SF') B.SF++;
   if (d.e) S.errs[f]++;
   const label = String(s + 1), mv = ev.mv || {}, me = ev.me || {};
   const old = S.bases.slice(); S.bases = [null, null, null, null];

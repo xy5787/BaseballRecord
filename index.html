@@ -38,7 +38,7 @@ header{background:var(--field);color:#fff;padding:10px max(16px,4vw);display:fle
 header h1{font-size:20px;line-height:1.05;margin:0;font-weight:700}
 #gameTitle{font-size:14px;opacity:.9;flex:1}
 #sync{font-size:13px;background:rgba(255,255,255,.16);border-radius:99px;padding:3px 10px}
-nav{position:sticky;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--card);border-top:1px solid var(--line)}
+nav{position:sticky;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));background:var(--card);border-top:1px solid var(--line)}
 nav button{border:0;background:none;padding:10px 2px;min-height:52px;font-size:14px;color:var(--mute);font-weight:600}
 nav button[aria-current=true]{color:var(--field);box-shadow:inset 0 3px 0 var(--field)}
 main{padding:0 max(16px,4vw) 24px;max-width:1240px;margin:0 auto}
@@ -333,6 +333,41 @@ form.ng .ck input{min-height:auto;width:20px;height:20px}
 .lu tr.prow td:first-child{color:var(--red);font-size:13px}
 .lu input[readonly]{background:var(--soft);color:var(--mute)}
 </style>
+<style>
+.fold{border:1px solid var(--line);border-radius:12px;margin-top:10px;background:var(--card)}
+.fold>summary{list-style:none;cursor:pointer;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 14px;min-height:52px}
+.fold>summary::-webkit-details-marker{display:none}
+.fold>summary b{font-size:17px}
+.fold>summary .rec{color:var(--mute);font-size:14px;flex:1}
+.fold>summary::before{content:"▸";color:var(--field);font-weight:700}
+.fold[open]>summary::before{content:"▾"}
+.fold .gl{padding:0 14px 6px}
+.chip{display:inline-block;font-size:12px;font-weight:700;border-radius:99px;padding:2px 8px;background:var(--soft);color:var(--field);margin-right:6px}
+.chip.po{background:light-dark(#fde7e5,#2f1513);color:var(--red)}
+.fl{margin-top:10px}
+.fl>b{display:block;font-size:13px;color:var(--mute);margin-bottom:4px}
+.tog{display:flex;flex-wrap:wrap;gap:6px}
+.tog button{min-height:40px;border-radius:99px;border:1px solid var(--line);background:var(--card);padding:4px 14px;font-weight:600}
+.tog button[aria-pressed=true]{background:var(--field);border-color:var(--field);color:#fff}
+.preset button{border-style:dashed}
+.kpi{display:flex;flex-wrap:wrap;gap:8px 28px;margin:14px 0 4px;align-items:baseline}
+.kpi div{display:flex;flex-direction:column}
+.kpi b{font-size:clamp(26px,5vw,38px);line-height:1.05}
+.kpi span{font-size:13px;color:var(--mute)}
+.st th{cursor:pointer;user-select:none}
+.st th[aria-sort]{color:var(--field)}
+.st td:first-child,.st th:first-child{text-align:left;position:sticky;left:0;background:var(--card)}
+</style>
+<section class="view" id="v-stats">
+  <h2>누적 기록</h2>
+  <p class="small">합산할 범위를 고르세요. 버튼을 눌러 켜고 끌 수 있고, 고른 범위는 이 기기에 기억됩니다.</p>
+  <div class="fl preset"><b>빠른 선택</b><div class="tog" id="stPre"></div></div>
+  <div class="fl"><b>시즌</b><div class="tog" id="stSea"></div></div>
+  <div class="fl"><b>대회</b><div class="tog" id="stComp"></div></div>
+  <div class="fl"><b>단계</b><div class="tog" id="stStage"></div></div>
+  <div id="stOut"></div>
+</section>
+
 <section class="view" id="v-games">
   <h2>경기 목록</h2>
   <p class="small" id="storeNote"></p>
@@ -346,7 +381,10 @@ form.ng .ck input{min-height:auto;width:20px;height:20px}
   <form class="ng" id="ng">
     <label>날짜<input type="date" id="ngDate" required></label>
     <label>시작 시각<span class="tm"><select id="ngHH" aria-label="시"><option value="">시</option><option>06</option><option>07</option><option>08</option><option>09</option><option>10</option><option>11</option><option>12</option><option>13</option><option>14</option><option>15</option><option>16</option><option>17</option><option>18</option><option>19</option><option>20</option><option>21</option><option>22</option><option>23</option><option>00</option><option>01</option><option>02</option><option>03</option><option>04</option><option>05</option></select><span>:</span><select id="ngMM" aria-label="분"><option value="">분</option><option>00</option><option>05</option><option>10</option><option>15</option><option>20</option><option>25</option><option>30</option><option>35</option><option>40</option><option>45</option><option>50</option><option>55</option></select></span></label>
-    <label>개요(대회·라운드)<input id="ngLeague" placeholder="예: SBC 4강"></label>
+    <label>대회<select id="ngComp"></select></label>
+    <label id="ngCompXL" hidden>대회 이름<input id="ngCompX" placeholder="새 대회 이름"></label>
+    <label>단계<select id="ngStage"></select></label>
+    <label>라운드·메모<input id="ngLeague" placeholder="예: 4강, 3R"></label>
     <label>상대 팀<input id="ngThem" placeholder="상대 팀 이름" required></label>
     <label>우리 공격<select id="ngHome"><option value="0">초공 (먼저 공격 → 공격 시트로 시작)</option><option value="1">말공 (먼저 수비 → 수비 시트로 시작)</option></select></label>
     <label>우리 팀<input id="ngUs" value="클래스"></label>
@@ -372,6 +410,7 @@ form.ng .ck input{min-height:auto;width:20px;height:20px}
   <button data-v="box">박스</button>
   <button data-v="log">로그</button>
   <button data-v="gloss">용어집</button>
+  <button data-v="stats">누적</button>
   <button data-v="games">경기</button>
 </nav>
 
