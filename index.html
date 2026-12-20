@@ -37,7 +37,7 @@ button{cursor:pointer}
 header{background:var(--field);color:#fff;padding:10px max(16px,4vw);display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 header h1{font-size:20px;line-height:1.05;margin:0;font-weight:700}
 #gameTitle{font-size:14px;opacity:.9;flex:1}
-#sync{font-size:13px;background:rgba(255,255,255,.16);border-radius:99px;padding:3px 10px}
+#sync{font-size:13px;background:rgba(255,255,255,.16);border:0;color:#fff;border-radius:99px;padding:6px 12px;min-height:36px;font-weight:600}
 nav{position:sticky;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));background:var(--card);border-top:1px solid var(--line)}
 nav button{border:0;background:none;padding:10px 2px;min-height:52px;font-size:14px;color:var(--mute);font-weight:600}
 nav button[aria-current=true]{color:var(--field);box-shadow:inset 0 3px 0 var(--field)}
@@ -59,7 +59,7 @@ td.l,th.l{text-align:left}
 <header>
   <h1>야구 경기 기록</h1>
   <span id="gameTitle"></span>
-  <span id="sync">불러오는 중</span>
+  <button id="sync" type="button">불러오는 중</button>
 </header>
 
 <main>
@@ -461,6 +461,10 @@ form.ng .ck input{min-height:auto;width:20px;height:20px}
 <div class="sh" id="sh" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="shT"><h2 id="shT"></h2><div class="sub" id="shS"></div><div id="shB"></div></div>
 <div id="toast" role="status"><span id="toastT"></span><button id="toastU" hidden>되돌리기</button></div>
 
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
 <script src="engine.js"></script>
 <script src="app.js"></script>
 <script>

@@ -17,9 +17,13 @@ function setSync(t) { $('sync').textContent = t; }
 function save(g) {
   g.updated = Date.now();
   games[g.id] = g; lsPut(g);
-  if (db && !g.demo) { pending.add(g.id); flush(); }
+  if (db && !g.demo) {
+    if (fbMode && fbRole !== 'editor') { setSync(fbRole ? '보기 전용 · 이 기기에만 저장' : '기록 권한 없음 · 이 기기에만 저장'); return; }
+    pending.add(g.id); flush();
+  }
 }
 async function flush() {
+  if (fbMode) { fbFlush(); return; }
   if (inflight || !db || !pending.size) return;
   const id = pending.values().next().value; pending.delete(id);
   inflight = true; setSync('저장 중');
@@ -42,6 +46,69 @@ async function loadRemote() {
   } catch (e) { done = true; clearTimeout(timer); setSync('공유 저장소 오류 · 이 기기에 저장 중'); }
   if (G && games[G.id] && games[G.id] !== G) G = games[G.id];
   renderAll();
+}
+
+/* ---------- 팀 서버 (GitHub 웹앱: Firebase) ---------- */
+let fbMode = false, fbUser = null, fbRole = '', fbUnsub = null, fbFs = null;
+const roleText = () => fbRole === 'editor' ? '기록원' : fbRole ? '보기 전용' : '미등록';
+function fbOk() { setSync('팀 서버 · ' + roleText()); }
+function fbFlush() {
+  if (!db || !pending.size) return;
+  const ids = [...pending]; pending.clear();
+  setSync('팀 서버로 올리는 중');
+  ids.forEach(id => { const g = games[id]; if (!g) return;
+    db.doc('games/' + id).set(JSON.parse(JSON.stringify(g))).then(fbOk).catch(e => setSync(e && e.code === 'permission-denied' ? '기록 권한 없음 · 이 기기에만 저장' : '서버 저장 실패 · 이 기기에 저장됨'));
+  });
+  if (!navigator.onLine) setSync('오프라인 · 연결되면 자동 업로드');
+}
+function initFirebase() {
+  try {
+    firebase.initializeApp(window.FIREBASE_CONFIG);
+    fbFs = firebase.firestore();
+    fbFs.enablePersistence({ synchronizeTabs: true }).catch(() => { });
+    fbMode = true; setSync('팀 서버 연결 중');
+    firebase.auth().onAuthStateChanged(async u => {
+      fbUser = u; fbRole = '';
+      if (fbUnsub) { fbUnsub(); fbUnsub = null; }
+      if (!u) { db = null; setSync('로그인 · 지금은 이 기기에만 저장'); renderAll(); return; }
+      db = fbFs;
+      try { const m = await fbFs.doc('members/' + u.email).get(); if (m.exists) fbRole = (m.data() || {}).role === 'editor' ? 'editor' : 'viewer'; } catch (e) { }
+      fbOk();
+      let first = true;
+      fbUnsub = fbFs.collection('games').onSnapshot(snap => {
+        let ch = false;
+        snap.docChanges().forEach(c => {
+          const d = c.doc; if (d.metadata.hasPendingWrites) return;
+          if (c.type === 'removed') { if (games[d.id] && !first) { delete games[d.id]; lsDel(d.id); if (G && G.id === d.id) G = null; ch = true; } return; }
+          const g = d.data(); if (g && g.id && (!games[g.id] || (games[g.id].updated || 0) < (g.updated || 0))) { games[g.id] = JSON.parse(JSON.stringify(g)); lsPut(games[g.id]); if (G && G.id === g.id) G = games[g.id]; ch = true; }
+        });
+        if (first) { first = false; if (fbRole === 'editor') { const have = new Set(snap.docs.map(d => d.id)); Object.values(games).forEach(g => { if (!g.demo && !have.has(g.id)) pending.add(g.id); }); fbFlush(); } }
+        if (ch) renderAll();
+      }, () => setSync('팀 기록을 읽을 권한이 없습니다'));
+      renderAll();
+    });
+  } catch (e) { fbMode = false; setSync('이 기기에 저장'); }
+}
+function openAccount() {
+  if (!fbMode) {
+    openSheet('저장 위치', db ? 'Claude 팀 공유 저장소에 저장 중입니다.' : '이 기기(브라우저)에만 저장 중입니다.', '<div class="foot"><span></span><button class="btn" data-close>닫기</button></div>'); return;
+  }
+  if (fbUser) {
+    openSheet('팀 서버 계정', fbUser.email + ' · ' + roleText(),
+      '<p>' + (fbRole === 'editor' ? '경기를 기록하면 팀 서버에 저장되고, 팀원 기기에도 바로 보입니다.' : fbRole ? '팀 기록을 볼 수 있지만 기록·수정은 기록원만 할 수 있습니다. 이 기기에서 만든 경기는 이 기기에만 저장됩니다.' : '아직 팀 명단에 없는 계정입니다. 관리자에게 이 이메일을 기록원(editor)이나 보기(viewer)로 등록해 달라고 하세요.') + '</p>' +
+      (fbUser.emailVerified ? '' : '<p class="small">이메일 인증 전입니다. 받은 인증 메일의 링크를 눌러야 기록원 권한이 적용됩니다.</p>') +
+      '<div class="foot"><button class="btn" data-close>닫기</button><button class="btn" id="acOut">로그아웃</button></div>');
+    $('acOut').onclick = () => { firebase.auth().signOut(); closeSheet(); toast('로그아웃했습니다'); };
+    return;
+  }
+  openSheet('팀 서버 로그인', '로그인하면 팀원이 기록한 경기와 누적 기록을 함께 봅니다. 기록원으로 등록된 계정은 기록이 팀 서버에 저장됩니다.',
+    '<button class="btn pri" id="acG" style="width:100%">Google 계정으로 로그인</button>' +
+    '<div class="sec"><b>또는 이메일</b><input id="acE" type="email" autocomplete="username" placeholder="이메일" style="margin-bottom:6px"><input id="acP" type="password" autocomplete="current-password" placeholder="비밀번호(6자 이상)"></div>' +
+    '<div class="foot"><button class="btn" id="acUp">처음이면 가입</button><button class="btn pri" id="acIn">이메일로 로그인</button></div>');
+  const err = e => { const m = { 'auth/invalid-credential': '이메일 또는 비밀번호가 맞지 않습니다', 'auth/wrong-password': '비밀번호가 맞지 않습니다', 'auth/user-not-found': '가입되지 않은 이메일입니다', 'auth/email-already-in-use': '이미 가입된 이메일입니다(Google로 가입했다면 Google 로그인)', 'auth/weak-password': '비밀번호는 6자 이상', 'auth/unauthorized-domain': '이 주소가 Firebase 승인된 도메인에 없습니다', 'auth/operation-not-allowed': 'Firebase에서 이 로그인 방법이 꺼져 있습니다' }; toast(m[e && e.code] || '로그인하지 못했습니다'); };
+  $('acG').onclick = async () => { const p = new firebase.auth.GoogleAuthProvider(); try { await firebase.auth().signInWithPopup(p); closeSheet(); } catch (e) { if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment'].includes(e.code)) firebase.auth().signInWithRedirect(p); else if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') err(e); } };
+  $('acIn').onclick = async () => { try { await firebase.auth().signInWithEmailAndPassword($('acE').value.trim(), $('acP').value); closeSheet(); } catch (e) { err(e); } };
+  $('acUp').onclick = async () => { try { const c = await firebase.auth().createUserWithEmailAndPassword($('acE').value.trim(), $('acP').value); try { await c.user.sendEmailVerification(); } catch (x) { } closeSheet(); toast('가입했습니다. 인증 메일의 링크를 눌러 주세요'); } catch (e) { err(e); } };
 }
 
 /* ---------- 공용 ---------- */
@@ -788,7 +855,7 @@ $('ngComp').onchange = () => { const v = $('ngComp').value; $('ngCompXL').hidden
 function gameResult(S, g) { const us = g.us || 0, rf = BS.total(S.runs[us]), ra = BS.total(S.runs[1 - us]); return { rf, ra, r: !S.over ? '' : rf > ra ? '승' : rf < ra ? '패' : '무' }; }
 let openFolds = null;
 function renderGames() {
-  $('storeNote').textContent = db ? '팀 공유 저장소에 저장됩니다. 이 페이지를 공유받은 팀원도 같은 목록을 봅니다. 한 경기는 한 기기에서만 기록하세요.' : '지금은 이 기기(브라우저)에만 저장됩니다. 경기가 끝나면 각 경기의 "보내기"를 눌러 복사한 내용을 기록 담당에게 카톡 등으로 보내 주세요. 받은 사람은 "백업 불러오기"에 붙여 넣으면 됩니다.';
+  $('storeNote').textContent = fbMode ? (fbUser ? (fbRole === 'editor' ? '팀 서버에 저장됩니다(' + fbUser.email + ', 기록원). 팀원 기기에도 바로 보입니다. 한 경기는 한 기기에서만 기록하세요.' : '팀 서버 기록을 보는 중입니다(' + roleText() + '). 이 기기에서 만든 경기는 이 기기에만 저장됩니다.') : '로그인하지 않아 이 기기에만 저장됩니다. 위쪽 초록 띠의 저장 상태 버튼을 눌러 로그인하세요.') : db ? '팀 공유 저장소에 저장됩니다. 이 페이지를 공유받은 팀원도 같은 목록을 봅니다. 한 경기는 한 기기에서만 기록하세요.' : '지금은 이 기기(브라우저)에만 저장됩니다. 경기가 끝나면 각 경기의 "보내기"를 눌러 복사한 내용을 기록 담당에게 카톡 등으로 보내 주세요. 받은 사람은 "백업 불러오기"에 붙여 넣으면 됩니다.';
   fillCompForm();
   const list = Object.values(games).sort((a, b) => (b.meta.date || '').localeCompare(a.meta.date || '') || (b.updated || 0) - (a.updated || 0));
   if (!list.length) { $('games').innerHTML = '<li class="small">저장된 경기가 없습니다.</li>'; if (!$('ngDate').value) $('ngDate').value = today(); return; }
@@ -958,7 +1025,7 @@ $('games').addEventListener('click', e => {
     openSheet('경기 삭제', g.meta.date + ' ' + g.teams[0].name + ' vs ' + g.teams[1].name + ' 기록을 지웁니다. 되돌릴 수 없습니다.', '<div class="foot"><button class="btn" data-close>취소</button><button class="btn red" id="delOk">영구 삭제</button></div>');
     $('delOk').onclick = async () => {
       const id = g.id; delete games[id]; lsDel(id); if (G && G.id === id) G = null;
-      if (db && !g.demo) { try { await db.doc('games/' + id).delete(); } catch (er) { toast('공유 저장소에서 삭제 실패'); } }
+      if (db && !g.demo) { if (fbMode) db.doc('games/' + id).delete().catch(() => toast('팀 서버에서 삭제하지 못했습니다(권한 확인)')); else { try { await db.doc('games/' + id).delete(); } catch (er) { toast('공유 저장소에서 삭제 실패'); } } }
       closeSheet(); renderAll();
     };
   }
@@ -1075,6 +1142,8 @@ function start(data) {
   hotReady = true;
   show(data && data.view || (G ? 'rec' : 'games'));
   setSync('이 기기에 저장');
+  $('sync').onclick = openAccount;
+  if (window.firebase && window.FIREBASE_CONFIG && !inArtifact()) initFirebase();
   const use = window.claude && window.claude.use;
   if (use) {
     Promise.resolve(use('db')).then(x => { db = x; if (db) { setSync('공유 저장소 연결 중'); loadRemote(); } else renderGames(); }).catch(() => { });
