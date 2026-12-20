@@ -350,6 +350,7 @@ form.ng .ck input{min-height:auto;width:20px;height:20px}
 .tog button{min-height:40px;border-radius:99px;border:1px solid var(--line);background:var(--card);padding:4px 14px;font-weight:600}
 .tog button[aria-pressed=true]{background:var(--field);border-color:var(--field);color:#fff}
 .preset button{border-style:dashed}
+.preset button[aria-pressed=true]{border-style:solid;background:var(--clay);border-color:var(--clay);color:#fff}
 .kpi{display:flex;flex-wrap:wrap;gap:8px 28px;margin:14px 0 4px;align-items:baseline}
 .kpi div{display:flex;flex-direction:column}
 .kpi b{font-size:clamp(26px,5vw,38px);line-height:1.05}
@@ -464,7 +465,7 @@ form.ng .ck input{min-height:auto;width:20px;height:20px}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script>window.APP_VERSION = 'v11';</script>
+<script>window.APP_VERSION = 'v12';</script>
 <script src="firebase-config.js"></script>
 <script src="engine.js"></script>
 <script src="app.js"></script>

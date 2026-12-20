@@ -986,7 +986,8 @@ function filteredGames() { const f = loadStF(); return allGames().filter(g => f.
 function renderStats() {
   const v = stValues(), f = loadStF();
   const tog = (arr, set, key, lab) => arr.map(x => '<button data-tk="' + key + '" data-tv="' + esc(x) + '" aria-pressed="' + set.has(x) + '">' + esc(lab ? lab(x) : x) + '</button>').join('') || '<span class="small">기록된 경기가 없습니다</span>';
-  $('stPre').innerHTML = PRESETS.map((p, i) => '<button data-pre="' + i + '">' + esc(p[0]) + '</button>').join('');
+  const same = (set, arr, all) => { const want = new Set(arr.filter(x => all.includes(x))); return all.every(x => set.has(x) === want.has(x)); };
+  $('stPre').innerHTML = PRESETS.map((p, i) => { const q = p[1](v), on = same(f.comps, q.comps, v.comps) && same(f.stages, q.stages, v.stages); return '<button data-pre="' + i + '" aria-pressed="' + on + '">' + esc(p[0]) + '</button>'; }).join('');
   $('stSea').innerHTML = tog(v.seasons, f.seasons, 'seasons');
   $('stComp').innerHTML = tog(v.comps, f.comps, 'comps');
   $('stStage').innerHTML = tog(v.stages, f.stages, 'stages', stageLabel);
