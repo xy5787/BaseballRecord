@@ -1,22 +1,10 @@
 rules_version = '2';
 // Firebase 콘솔 → Firestore Database → 규칙 탭에 이 내용을 붙여 넣고 "게시"를 누르세요.
-// 권한은 members 컬렉션으로 관리합니다: 문서 ID = 이메일, 필드 role = "editor"(기록원) 또는 "viewer"(보기)
+// 로그인한 사람(Google 또는 이메일)은 누구나 경기 기록을 보고 쓸 수 있습니다.
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() { return request.auth != null; }
-    function mail() { return request.auth.token.email; }
-    function isMember() { return signedIn() && exists(/databases/$(database)/documents/members/$(mail())); }
-    function isEditor() {
-      return isMember() && request.auth.token.email_verified == true
-        && get(/databases/$(database)/documents/members/$(mail())).data.role == 'editor';
-    }
     match /games/{gameId} {
-      allow read: if isMember();                 // 명단(members)에 있는 사람만 보기
-      allow create, update, delete: if isEditor(); // 기록원만 기록·수정·삭제
-    }
-    match /members/{email} {
-      allow read: if signedIn() && mail() == email; // 자기 권한만 확인
-      allow write: if false;                         // 명단은 콘솔에서만 추가
+      allow read, write: if request.auth != null;
     }
   }
 }
