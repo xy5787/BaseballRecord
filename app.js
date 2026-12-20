@@ -16,6 +16,7 @@ function setSync(t) { $('sync').textContent = t; }
 
 function save(g) {
   g.updated = Date.now();
+  if (g.lock && g.lock.dev === DEV) { g.lock.at = g.updated; g.lock.who = whoAmI(); }
   games[g.id] = g; lsPut(g);
   if (db && !g.demo) {
     if (fbMode && fbRole !== 'editor') { setSync(fbRole ? '보기 전용 · 이 기기에만 저장' : '기록 권한 없음 · 이 기기에만 저장'); return; }
@@ -46,6 +47,20 @@ async function loadRemote() {
   } catch (e) { done = true; clearTimeout(timer); setSync('공유 저장소 오류 · 이 기기에 저장 중'); }
   if (G && games[G.id] && games[G.id] !== G) G = games[G.id];
   renderAll();
+}
+
+/* ---------- 기록 잠금: 한 경기는 한 기기가 기록, 다른 기기는 실시간 보기 ---------- */
+const DEV = (() => { try { let d = localStorage.getItem('bsk-dev'); if (!d) { d = 'd' + Math.random().toString(36).slice(2, 10); localStorage.setItem('bsk-dev', d); } return d; } catch (e) { return 'd' + Math.random().toString(36).slice(2, 10); } })();
+const whoAmI = () => (typeof fbUser !== 'undefined' && fbUser && fbUser.email) || '다른 기기';
+const lockedByOther = g => !!(g && !g.demo && g.lock && g.lock.dev !== DEV);
+const agoText = at => { const m = Math.max(0, Math.round((Date.now() - (at || 0)) / 60000)); return m < 1 ? '방금' : m < 60 ? m + '분 전' : Math.round(m / 60) + '시간 전'; };
+function claim(g) { if (g && !g.demo && (!g.lock || g.lock.dev !== DEV)) g.lock = { dev: DEV, who: whoAmI(), at: Date.now() }; }
+function guard(g, fn) {
+  if (!g) return;
+  if (!lockedByOther(g)) { claim(g); fn(); return; }
+  openSheet('기록 넘겨받기', (g.lock.who || '다른 기기') + '에서 이 경기를 기록하고 있습니다 · 마지막 기록 ' + agoText(g.lock.at),
+    '<p>같은 경기를 두 기기에서 함께 기록하면 서로 덮어써질 수 있습니다. 그 기기가 꺼졌거나 기록 담당을 바꿀 때만 넘겨받으세요. 다른 경기는 동시에 기록해도 괜찮습니다.</p><div class="foot"><button class="btn" data-close>그냥 보기</button><button class="btn pri" id="tkOk">넘겨받아 기록하기</button></div>');
+  $('tkOk').onclick = () => { closeSheet(); g.lock = { dev: DEV, who: whoAmI(), at: Date.now() }; save(g); renderAll(); toast('이 기기에서 기록합니다'); fn(); };
 }
 
 /* ---------- 팀 서버 (GitHub 웹앱: Firebase) ---------- */
@@ -80,7 +95,7 @@ function initFirebase() {
         snap.docChanges().forEach(c => {
           const d = c.doc; if (d.metadata.hasPendingWrites) return;
           if (c.type === 'removed') { if (games[d.id] && !first) { delete games[d.id]; lsDel(d.id); if (G && G.id === d.id) G = null; ch = true; } return; }
-          const g = d.data(); if (g && g.id && (!games[g.id] || (games[g.id].updated || 0) < (g.updated || 0))) { games[g.id] = JSON.parse(JSON.stringify(g)); lsPut(games[g.id]); if (G && G.id === g.id) G = games[g.id]; ch = true; }
+          const g = d.data(); if (g && g.id && (!games[g.id] || (games[g.id].updated || 0) < (g.updated || 0))) { const was = games[g.id] && games[g.id].lock && games[g.id].lock.dev === DEV; games[g.id] = JSON.parse(JSON.stringify(g)); lsPut(games[g.id]); if (G && G.id === g.id) { G = games[g.id]; if (was && lockedByOther(G)) toast((G.lock.who || '다른 기기') + '가 이 경기 기록을 넘겨받았습니다'); } ch = true; }
         });
         if (first) { first = false; if (fbRole === 'editor') { const have = new Set(snap.docs.map(d => d.id)); Object.values(games).forEach(g => { if (!g.demo && !have.has(g.id)) pending.add(g.id); }); fbFlush(); } }
         if (ch) renderAll();
@@ -141,6 +156,7 @@ function autoTab() { return S.half === US() ? 'off' : 'def'; }
 
 function renderAll() {
   if (G) {
+    try { localStorage.setItem('bsk-last', G.id); } catch (e) { }
     S = BS.replay(G);
     const k = halfKey();
     if (lastHalfKey && k !== lastHalfKey && G.events.length) { tab = null; announce(); }
@@ -226,6 +242,10 @@ function renderRec() {
   $('bRedo').hidden = !redo.length;
   ['bBatter', 'bSub', 'bPc', 'bEnd'].forEach(id => $(id).hidden = S.over);
   if (S.over) $('switchNote').textContent = '';
+  $('endBannerX') && ($('endBannerX').innerHTML = '');
+  const lk = lockedByOther(G) && !S.over;
+  $('lockNote').hidden = !lk;
+  if (lk) $('lockNote').textContent = (G.lock.who || '다른 기기') + '에서 기록 중 · 실시간으로 보는 중 (마지막 기록 ' + agoText(G.lock.at) + '). 버튼을 누르면 넘겨받을지 묻습니다.';
   if (S.over) {
     $('pads').innerHTML = '<div class="grp"><h3>경기 종료' + (G.meta.endReason ? '' : '') + '</h3><p class="small">위 탭에서 공격 시트와 수비 시트를 오가며 볼 수 있습니다. 기록을 고치려면 되돌리기로 경기를 다시 열면 됩니다.</p><div class="exp"><button class="btn pri" id="ovX">이미지 · 엑셀로 저장</button><button class="btn" id="ovBox">박스스코어 보기</button></div></div>';
     $('ovX').onclick = () => openExport(false); $('ovBox').onclick = () => show('box');
@@ -354,6 +374,7 @@ function defExtra(t) {
 }
 let noteSave = null, dxOpen = null;
 function bindDefExtra() {
+  $('sheetExtra').querySelectorAll('[data-er], #defNote').forEach(i => i.onfocus = () => { if (lockedByOther(G)) { i.blur(); guard(G, () => i.focus()); } else claim(G); });
   $('sheetExtra').querySelectorAll('[data-er]').forEach(i => i.onchange = () => { G.meta.er = G.meta.er || {}; const v = i.value.trim(); if (v === '') delete G.meta.er[i.dataset.er]; else G.meta.er[i.dataset.er] = v; save(G); });
   const d = $('dxd'); if (d) d.ontoggle = () => { dxOpen = d.open; };
   const n = $('defNote'); if (n) n.oninput = () => { G.meta.defNote = n.value; clearTimeout(noteSave); noteSave = setTimeout(() => save(G), 600); };
@@ -367,9 +388,9 @@ function evName(ev) {
 
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.c && b.closest('#pads')) startPA(b.dataset.c);
-  else if (b.dataset.r && b.closest('#pads')) startRun(b.dataset.r);
-  else if (b.dataset.p && b.closest('#pitchRow')) pitchTap(b.dataset.p);
+  if (b.dataset.c && b.closest('#pads')) guard(G, () => startPA(b.dataset.c));
+  else if (b.dataset.r && b.closest('#pads')) guard(G, () => startRun(b.dataset.r));
+  else if (b.dataset.p && b.closest('#pitchRow')) guard(G, () => pitchTap(b.dataset.p));
   else if (b.hasAttribute('data-close')) closeSheet();
 });
 function pitchTap(k) {
@@ -384,9 +405,9 @@ function openK() {
     '<div class="pad so">' + ['K', 'KL'].concat(nao ? ['KO', 'KWP', 'KPB', 'KE'] : []).map(c => '<button data-k3="' + c + '"><b>' + esc(BS.BY[c].sym) + '</b><span>' + esc(BS.BY[c].ko) + '</span></button>').join('') + '</div><div class="foot"><button class="btn" data-close>취소</button><span></span></div>');
   $('shB').querySelectorAll('[data-k3]').forEach(b => b.onclick = () => { const c = b.dataset.k3; closeSheet(); startPA(c); });
 }
-$('bUndo').onclick = undo;
-$('toastU').onclick = undo;
-$('bRedo').onclick = () => { const ev = redo.pop(); if (ev) { G.events.push(ev); save(G); renderAll(); toast('다시 적용: ' + evName(ev)); } };
+$('bUndo').onclick = () => guard(G, undo);
+$('toastU').onclick = () => guard(G, undo);
+$('bRedo').onclick = () => guard(G, () => { const ev = redo.pop(); if (ev) { G.events.push(ev); save(G); renderAll(); toast('다시 적용: ' + evName(ev)); } });
 function undo() {
   if (!G || !G.events.length) return;
   const ev = G.events.pop(); redo.push(ev); save(G); lastHalfKey = ''; renderAll(); lastHalfKey = halfKey(); toast('되돌림: ' + evName(ev));
@@ -521,21 +542,25 @@ $('goDemo').onclick = () => makeDemo();
 /* 기록 칸 눌러서 메모 */
 $('liveSheet').addEventListener('click', e => {
   const td = e.target.closest('[data-cell]'); if (!td) return;
+  guard(G, () => cellMemo(td));
+});
+function cellMemo(td) {
   const x = S.cells[+td.dataset.cell], d = BS.BY[x.code];
   openSheet(x.text + ' · ' + d.ko, (x.s + 1) + '번 ' + slotName(x.t, x.s) + ' · ' + x.inn + '회' + (x.seq ? ' · 투구 ' + x.seq : ''),
     '<p>' + esc(d.desc) + '</p><div class="sec"><b>메모</b><textarea id="cM">' + esc(G.events[x.ev].memo || '') + '</textarea></div><div class="foot"><button class="btn" data-close>닫기</button><button class="btn pri" id="cOk">메모 저장</button></div>');
   $('cOk').onclick = () => { G.events[x.ev].memo = $('cM').value.trim(); if (!G.events[x.ev].memo) delete G.events[x.ev].memo; save(G); closeSheet(); renderAll(); };
-});
+}
 
 /* ---------- 메모 · 교체 · 종료 ---------- */
-$('bMemo').onclick = () => {
+$('bMemo').onclick = () => guard(G, memoSheet);
+function memoSheet() {
   if (!G) return;
   const last = [...G.events].reverse().find(e => e.t === 'pa' || e.t === 'run');
   openSheet('메모', '종이 기록지 여백에 쓰던 내용을 남기세요.', '<textarea id="mT" placeholder="예: 3루수 정면 강습, 판정 애매"></textarea><div class="foot">' +
     (last ? '<button class="btn" id="mLast">직전 플레이(' + esc(evName(last)) + ')에 붙이기</button>' : '<span></span>') + '<button class="btn pri" id="mNew">메모로 남기기</button></div>');
   if (last) $('mLast').onclick = () => { const t = $('mT').value.trim(); if (!t) return; last.memo = (last.memo ? last.memo + ' / ' : '') + t; save(G); closeSheet(); renderAll(); toast('메모를 붙였습니다'); };
   $('mNew').onclick = () => { const t = $('mT').value.trim(); if (!t) return; commit({ t: 'memo', text: t }); };
-};
+}
 $('bBatter').onclick = () => {
   if (!G || S.over) return;
   const t = bat();
@@ -548,7 +573,7 @@ function benchChips(t) {
   const b = bench(t);
   return b.length ? '<div class="sec"><b>SUB에서 고르기</b><div class="chips" id="bnC">' + b.map((p, i) => '<button data-bn="' + i + '">' + esc(BS.pLabel(p)) + (p.pos ? ' · ' + esc(p.pos) : '') + '</button>').join('') + '</div></div>' : '';
 }
-$('bSub').onclick = () => openSub();
+$('bSub').onclick = () => guard(G, () => openSub());
 function openSub(slot) {
   if (!G) return;
   const t = US(), b = bench(t);
@@ -568,7 +593,7 @@ function openSub(slot) {
 }
 /* 경기 중 라인업: 오타 수정·수비 위치 이동·교체·SUB 명단 */
 let luBench = 0;
-$('bLu').onclick = openLineup;
+$('bLu').onclick = () => guard(G, openLineup);
 function openLineup() {
   if (!G) return;
   const t = US(), team = G.teams[t], used = new Set(); S.slots[t].forEach(a => a.forEach(p => used.add(p.name))); S.pit[t].forEach(p => used.add(p.name));
@@ -626,7 +651,7 @@ function saveLineup(quiet) {
   save(G); if (!quiet) closeSheet(); renderAll();
   if (!quiet) toast('라인업 저장' + (moves.length ? ' · 위치 이동 ' + moves.length + '건 기록' : '') + (renamed ? ' · 이름·번호 ' + renamed + '건 수정' : ''));
 }
-$('bPc').onclick = () => openPc();
+$('bPc').onclick = () => guard(G, () => openPc());
 function openPc() {
   if (!G) return;
   const t = US(), cur = BS.curP(S, t).name;
@@ -638,7 +663,7 @@ function openPc() {
   $('pcC').onclick = e => { const x = e.target.closest('[data-pi]'); if (!x) return; const p = roster[+x.dataset.pi]; $('pcN').value = p.name; $('pcNo').value = p.no || ''; $('pcC').querySelectorAll('button').forEach(y => y.setAttribute('aria-pressed', y === x)); };
   $('pcOk').onclick = () => { const n = $('pcN').value.trim(); if (!n) { $('pcN').focus(); return; } commit({ t: 'pc', team: t, name: n, no: $('pcNo').value.trim() }); };
 }
-$('bEnd').onclick = () => openEnd('');
+$('bEnd').onclick = () => guard(G, () => openEnd(''));
 function openEnd(reason) {
   if (!G || S.over) return;
   openSheet('경기 종료', '종료 후에도 되돌리기로 다시 열 수 있습니다.', '<div class="sec"><b>사유</b><input id="enR" value="' + esc(reason) + '" placeholder="시간 종료, 콜드 등"></div><div class="foot"><button class="btn" data-close>취소</button><button class="btn red" id="enOk">경기 종료 기록</button></div>');
@@ -837,10 +862,13 @@ function renderLog() {
 }
 $('log').addEventListener('click', e => {
   const b = e.target.closest('[data-i]'); if (!b) return;
+  guard(G, () => logMemo(b));
+});
+function logMemo(b) {
   const ev = G.events[+b.dataset.i], key = ev.t === 'memo' ? 'text' : 'memo';
   openSheet('메모 ' + evName(ev), '', '<textarea id="lM">' + esc(ev[key] || '') + '</textarea><div class="foot"><button class="btn" data-close>닫기</button><button class="btn pri" id="lOk">저장</button></div>');
   $('lOk').onclick = () => { const v = $('lM').value.trim(); if (v) ev[key] = v; else if (key === 'memo') delete ev.memo; save(G); closeSheet(); renderAll(); };
-});
+}
 
 /* ---------- 용어집 ---------- */
 function renderGloss() {
@@ -889,7 +917,8 @@ function renderGames() {
     const items = gs.map(g => {
       const s = BS.replay(g), us = g.us || 0, res = gameResult(s, g); if (res.r === '승') W++; if (res.r === '패') L++; if (res.r === '무') D++;
       const st = stageOf(g);
-      return '<li class="' + (G && g.id === G.id ? 'cur' : '') + '"><div class="t"><b>' + (st ? '<span class="chip' + (st !== '정규리그' && st !== '예선' ? ' po' : '') + '">' + esc(st) + '</span>' : '') + esc(g.meta.date) + ' vs ' + esc(g.teams[1 - us].name) + (g.demo ? ' · 예시' : '') + '</b><span class="small">' + (us ? '말공' : '초공') + (g.meta.league ? ' · ' + esc(g.meta.league) : '') + ' · ' + res.rf + ' : ' + res.ra + ' ' + (s.over ? res.r : BS.halfLabel(s.inning, s.half) + ' 진행 중') + '</span></div>' +
+      const live = lockedByOther(g) && !s.over && Date.now() - (g.lock.at || 0) < 30 * 60000;
+      return '<li class="' + (G && g.id === G.id ? 'cur' : '') + '"><div class="t"><b>' + (live ? '<span class="chip po">기록 중 · ' + esc(g.lock.who || '다른 기기') + '</span>' : '') + (st ? '<span class="chip' + (st !== '정규리그' && st !== '예선' ? ' po' : '') + '">' + esc(st) + '</span>' : '') + esc(g.meta.date) + ' vs ' + esc(g.teams[1 - us].name) + (g.demo ? ' · 예시' : '') + '</b><span class="small">' + (us ? '말공' : '초공') + (g.meta.league ? ' · ' + esc(g.meta.league) : '') + ' · ' + res.rf + ' : ' + res.ra + ' ' + (s.over ? res.r : BS.halfLabel(s.inning, s.half) + ' 진행 중') + '</span></div>' +
         '<button class="btn pri" data-open="' + esc(g.id) + '">열기</button>' + (g.demo ? '' : '<button class="btn" data-send="' + esc(g.id) + '">보내기</button>') + '<button class="btn" data-comp="' + esc(g.id) + '">대회 변경</button><button class="btn" data-del="' + esc(g.id) + '">삭제</button></li>';
     }).join('');
     return '<li style="display:block;border:0;padding:0"><details class="fold" data-fold="' + esc(k) + '"' + (openFolds.has(k) ? ' open' : '') + '><summary><b>' + esc(season) + ' · ' + esc(comp) + '</b><span class="rec">' + gs.length + '경기 · ' + W + '승 ' + L + '패' + (D ? ' ' + D + '무' : '') + '</span><button class="btn" data-foldstat="' + esc(k) + '">누적 보기</button></summary><ul class="gl">' + items + '</ul></details></li>';
@@ -1040,7 +1069,7 @@ $('stOut').addEventListener('click', e => {
 $('games').addEventListener('click', e => {
   const fs = e.target.closest('[data-foldstat]'), ce = e.target.closest('[data-comp]');
   if (fs) { e.preventDefault(); const [season, comp] = fs.dataset.foldstat.split('|'); const v = stValues(); stF = { seasons: new Set([season]), comps: new Set([comp]), stages: new Set(v.stages), pre: null }; saveStF(); show('stats'); return; }
-  if (ce) { openCompEdit(games[ce.dataset.comp]); return; }
+  if (ce) { const cg = games[ce.dataset.comp]; guard(cg, () => openCompEdit(cg)); return; }
   const o = e.target.closest('[data-open]'), d = e.target.closest('[data-del]'), sd = e.target.closest('[data-send]');
   if (sd) { const g = games[sd.dataset.send]; copy('[야구기록] ' + g.meta.date + ' vs ' + g.teams[1 - (g.us || 0)].name + '\n' + JSON.stringify(g), '경기 기록(보내기용)'); return; }
   if (o) { G = games[o.dataset.open]; redo = []; overrideSlot = null; tab = null; lastHalfKey = ''; show('rec'); }
@@ -1162,7 +1191,7 @@ function hotSnap() { if (hotReady) try { window.claude?.hot?.snapshot(() => ({ g
 function start(data) {
   games = lsAll();
   if (data && data.gid && games[data.gid]) G = games[data.gid];
-  if (!G) { const list = Object.values(games).sort((a, b) => (b.updated || 0) - (a.updated || 0)); G = list[0] || null; }
+  if (!G) { let last = null; try { last = localStorage.getItem('bsk-last'); } catch (e) { } G = last && games[last] || null; }
   hotReady = true;
   show(data && data.view || (G ? 'rec' : 'games'));
   setSync('이 기기에 저장');
