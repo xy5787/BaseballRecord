@@ -189,7 +189,7 @@ function renderRec() {
 
   const tb = tab || (S.over ? 'off' : autoTab());
   $('sheetTab').innerHTML = [['off', '공격 시트 · ' + G.teams[US()].name], ['def', '수비 시트 · 투수 기록']].map(([k, l]) => '<button data-tab="' + k + '" aria-pressed="' + (tb === k) + '">' + esc(l) + '</button>').join('');
-  $('liveTag').textContent = S.over ? '' : tb === autoTab() ? '지금 입력 중인 시트' : '보기만 하는 중 · 입력은 ' + (off ? '공격' : '수비') + ' 시트에 들어갑니다';
+  $('liveTag').textContent = S.over ? '경기 종료 · 열람 중' : tb === autoTab() ? '지금 입력 중인 시트' : '보기만 하는 중 · 입력은 ' + (off ? '공격' : '수비') + ' 시트에 들어갑니다';
   if (tb === 'off') { $('liveSheet').innerHTML = offSheet(US()); $('sheetExtra').innerHTML = ''; }
   else { $('liveSheet').innerHTML = defSheet(THEM()); $('sheetExtra').innerHTML = defExtra(THEM()); bindDefExtra(); }
   const nx = $('liveSheet').querySelector('.nx');
@@ -224,8 +224,14 @@ function renderRec() {
   const last = G.events[G.events.length - 1];
   $('bUndo').disabled = !last; $('bUndo').textContent = last ? '되돌리기 · ' + evName(last) : '되돌리기';
   $('bRedo').hidden = !redo.length;
+  ['bBatter', 'bSub', 'bPc', 'bEnd'].forEach(id => $(id).hidden = S.over);
+  if (S.over) $('switchNote').textContent = '';
+  if (S.over) {
+    $('pads').innerHTML = '<div class="grp"><h3>경기 종료' + (G.meta.endReason ? '' : '') + '</h3><p class="small">위 탭에서 공격 시트와 수비 시트를 오가며 볼 수 있습니다. 기록을 고치려면 되돌리기로 경기를 다시 열면 됩니다.</p><div class="exp"><button class="btn pri" id="ovX">이미지 · 엑셀로 저장</button><button class="btn" id="ovBox">박스스코어 보기</button></div></div>';
+    $('ovX').onclick = () => openExport(false); $('ovBox').onclick = () => show('box');
+  }
 }
-$('sheetTab').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab === autoTab() ? null : b.dataset.tab; renderRec(); });
+$('sheetTab').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = !S.over && b.dataset.tab === autoTab() ? null : b.dataset.tab; renderRec(); });
 
 /* 공격 시트: 타순 × 타석 번호 (결과 칸 + 주루·타점 칸) */
 const KIND = { PH: '대타', PR: '대주자', DEF: '교체' };
@@ -290,8 +296,14 @@ function offSheet(t) {
   bench(t).forEach(p => { h += '<tr><td class="nm"><small>SUB' + (p.pos ? ' · ' + esc(p.pos) : '') + '</small>' + esc(BS.pLabel(p)) + '</td><td colspan="' + (2 * K + 2) + '" style="background:var(--soft)"></td></tr>'; });
   return h + '</tbody></table>';
 }
+/* 표시할 이닝 수: 경기 종료 후에는 실제로 타석이 있었던 이닝까지만 */
+function playedInnings() {
+  let n = Math.max(1, S.runs[0].length, S.runs[1].length);
+  if (S.over) { const m = Math.max(1, ...S.cells.map(c => c.inn)); n = Math.min(n, Math.max(m, ...[0, 1].map(t => S.runs[t].reduce((x, v, i) => v ? i + 1 : x, 0)))); }
+  return n;
+}
 function lineSmall() {
-  const N = Math.max(1, S.runs[0].length, S.runs[1].length);
+  const N = playedInnings();
   let h = '<table class="ps lsc"><thead><tr><th class="l">' + esc(G.meta.date) + '</th>';
   for (let i = 1; i <= N; i++) h += '<th>' + i + '</th>';
   h += '<th>R</th><th>H</th><th>E</th><th>B</th></tr></thead><tbody>';
@@ -307,7 +319,7 @@ function lineSmall() {
 function defSheet(t) {
   const segs = S.seg[t], f = 1 - t, live = !S.over && S.half === t && !exporting;
   let M = 1; segs.forEach((g, i) => { M = Math.max(M, g.cells.length + (live && i === segs.length - 1 ? 1 : 0)); });
-  const N = Math.max(1, S.runs[0].length, S.runs[1].length);
+  const N = playedInnings();
   let h = '<table class="ps" style="min-width:0"><thead><tr><th>실점</th>';
   for (let i = 1; i <= N; i++) h += '<th>' + i + '회 ' + (S.runs[t][i - 1] != null ? S.runs[t][i - 1] : '') + '</th>';
   h += '</tr></thead></table><table class="ps"><thead><tr><th class="l">이닝 · 투수</th>';
