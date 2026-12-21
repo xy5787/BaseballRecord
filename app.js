@@ -2138,7 +2138,7 @@ const TTO_L = { bat: ['같은 투수와 첫 대결', '두 번째 대결', '세 �
 const ttoState = {};
 function renderTTO(list, boxId, fixed) {
   const box = $(boxId); if (!box) return;
-  const st = ttoState[boxId] || (ttoState[boxId] = { mode: 'bat', who: '' });
+  const st = ttoState[boxId] || (ttoState[boxId] = { mode: fixed ? 'bat' : 'pit', who: '' });
   const pick = (rows, mode, who) => rows.filter(r => !who || (mode === 'bat' ? r.bat : r.pit) === who);
   const all = { bat: ttoRows(list, 'bat'), pit: ttoRows(list, 'pit') };
   const avail = ['bat', 'pit'].filter(m => pick(all[m], m, fixed ? fixed.who : '').length);
@@ -2162,6 +2162,10 @@ function renderTTO(list, boxId, fixed) {
     ins.push(pit ? (dlt > 0.05 ? '두 번째 상대부터 피OPS가 ' + r3(dlt) + ' 올라갑니다. 타순이 한 바퀴 돈 뒤가 교체를 고민할 시점입니다.' : dlt < -0.05 ? '두 번째 상대에서 오히려 피OPS가 ' + r3(-dlt) + ' 낮습니다.' : '첫 상대와 두 번째 상대의 차이가 크지 않습니다.')
       : (dlt > 0.05 ? '같은 투수를 두 번째 만날 때 OPS가 ' + r3(dlt) + ' 올라갑니다. 투수에 적응하는 모습입니다.' : dlt < -0.05 ? '같은 투수를 두 번째 만날 때 OPS가 ' + r3(-dlt) + ' 떨어집니다.' : '첫 대결과 두 번째 대결의 차이가 크지 않습니다.'));
   }
+  if (!pit) {
+    const gs = [...new Set(rows.map(r => r.g))], one = gs.filter(g => { const S = rep(g); return S.pit[1 - (g.us || 0)].length <= 1; }).length;
+    if (one) h += '<div class="banner" style="margin:8px 0">' + one + '/' + gs.length + '경기는 상대 투수 교체가 기록되지 않아, 그 경기의 상대 투수를 모두 한 명으로 봅니다. 실제로 투수가 바뀌었다면 "두 번째 대결"에 다른 투수와의 첫 대결이 섞여 있습니다. 상대 투수가 바뀔 때 투수 교체 버튼으로 남기면 정확해집니다.</div>';
+  }
   if (ins.length) h += '<p class="ins">' + esc(ins[0]) + '</p>';
   h += '<div class="scroll"><table class="ps" style="min-width:0;margin-top:6px"><thead><tr><th class="l">' + (pit ? '같은 타자를' : '같은 투수를') + '</th><th>타석</th><th>타수</th><th>' + vs + '안타</th><th>' + vs + '홈런</th><th>4사구</th><th>삼진</th><th>' + (pit ? '피안타율' : '타율') + '</th><th>' + vs + '출루율</th><th>' + vs + '장타율</th><th>' + vs + 'OPS</th><th>삼진%</th><th>4사구%</th><th>타석당 투구</th></tr></thead><tbody>' +
     grp.map((o, i) => '<tr' + (o.PA && o.PA < 10 ? ' class="dim"' : '') + '><td class="l">' + ['1번째', '2번째', '3번째 이상'][i] + '</td><td>' + o.PA + '</td><td>' + o.AB + '</td><td>' + o.H + '</td><td>' + o.HR + '</td><td>' + (o.BB + o.HBP) + '</td><td>' + o.SO + '</td><td>' + r3(o.AVG) + '</td><td>' + r3(o.OBP) + '</td><td>' + r3(o.SLG) + '</td><td>' + r3(o.OPS) + '</td><td>' + pct(o.SO, o.PA) + '</td><td>' + pct(o.BB + o.HBP, o.PA) + '</td><td>' + (o.NP != null ? o.NP.toFixed(1) : '-') + '</td></tr>').join('') + '</tbody></table></div>';
@@ -2172,6 +2176,7 @@ function renderTTO(list, boxId, fixed) {
       ps.map(([n, o]) => { const d = o[0].PA && o[1].PA ? (o[1].OPS || 0) - (o[0].OPS || 0) : null; const cell = x => x.PA ? r3(x.OPS) + ' <span class="small">(' + x.PA + ')</span>' : '-'; return '<tr><td class="l"><button class="lnk" data-pl="' + esc(n) + '">' + esc(n) + '</button></td><td>' + cell(o[0]) + '</td><td>' + cell(o[1]) + '</td><td>' + cell(o[2]) + '</td><td>' + (d == null ? '-' : (d > 0 ? '+' : d < 0 ? '−' : '') + r3(Math.abs(d))) + '</td></tr>'; }).join('') + '</tbody></table></div><p class="small">괄호 안은 타석 수입니다. 이름을 누르면 선수 페이지로 갑니다.</p>';
   }
   // 수비: 상대 타순 자리 × 몇 번째 상대 (피출루율)
+  if (pit) h += ttoTimingHTML(list, st.who);
   if (pit) {
     const cells = {}; rows.forEach(r => { const x = cells[r.slot + ':' + r.k] || (cells[r.slot + ':' + r.k] = []); x.push(r); });
     const v = Object.values(cells).filter(rs => rs.length >= 5).map(rs => sumPA(rs).OBP || 0), mn = v.length ? Math.min(...v) : 0, mx = Math.max(mn + 0.01, ...v);
@@ -2185,8 +2190,72 @@ function renderTTO(list, boxId, fixed) {
   box.innerHTML = h;
   onTg(box, 'tt-mode', m => { st.mode = m; if (!fixed) st.who = ''; renderTTO(list, boxId, fixed); });
   const w = box.querySelector('.tt-who'); if (w) w.onchange = e => { st.who = e.target.value; renderTTO(list, boxId, fixed); };
+  const tm = box.querySelector('.ttm'); if (tm) tm.onclick = e => { const g = e.target.closest('[data-tip]'); if (g) toast(g.dataset.tip); };
   const hm = box.querySelector('.hm.tto'); if (hm) hm.onclick = e => { const c = e.target.closest('[data-tip]'); if (c) toast(c.dataset.tip); };
   box.querySelectorAll('[data-pl]').forEach(b => b.onclick = e => { e.stopPropagation(); openPlayer(b.dataset.pl); });
+}
+
+/* 우리 투수가 같은 경기에서 타순 두 번째·세 번째 바퀴를 처음 맞는 시점 */
+function ttoTiming(list, who) {
+  const out = [];
+  list.forEach(g => {
+    const S = rep(g), us = g.us || 0, t = 1 - us, tr = BS.tracked(g, t);
+    const by = {};
+    S.cells.filter(c => c.t === t).forEach(c => { const p = (S.seg[t][c.seg] || {}).p; (by[p] = by[p] || []).push(c); });
+    Object.entries(by).forEach(([p, cs]) => {
+      const name = (S.pit[us][p] || {}).name || ''; if (who && name !== who) return;
+      const seen = {}, first = cs[0], rec = { g, name, start: first.inn === 1 && first.o0 === 0 && +p === 0, bf: cs.length, t2: null, t3: null };
+      let np = 0;
+      cs.forEach((c, i) => {
+        const k = seen[c.s + ':' + c.pi] = (seen[c.s + ':' + c.pi] || 0) + 1;
+        const at = () => ({ inn: c.inn, o0: c.o0, ipOuts: (c.inn - first.inn) * 3 + c.o0 - first.o0, np: tr ? np : null, bf: i });
+        if (k === 2 && !rec.t2) rec.t2 = at();
+        if (k === 3 && !rec.t3) rec.t3 = at();
+        np += (c.seq || '').length + (c.last ? 1 : 0);
+      });
+      out.push(rec);
+    });
+  });
+  return out;
+}
+const ipTxt = o => Math.floor(o / 3) + (o % 3 ? '.' + (o % 3) : '');
+const whenTxt = x => x.inn + '회 ' + ['무사', '1사', '2사'][Math.min(2, x.o0)];
+function median(a) { const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : null; }
+function ttoTimingHTML(list, who) {
+  const recs = ttoTiming(list, who); if (!recs.length) return '';
+  const names = [...new Set(recs.map(r => r.name))].filter(n => n && !PLACE(n));
+  const per = names.map(n => {
+    const rs = recs.filter(r => r.name === n), r2 = rs.filter(r => r.t2), r3x = rs.filter(r => r.t3);
+    const pos = x => x.inn - 1 + x.o0 / 3;
+    return { n, app: rs.length, st: rs.filter(r => r.start).length, r2, r3x, m2: median(r2.map(r => pos(r.t2))), ip2: median(r2.map(r => r.t2.ipOuts)), np2: median(r2.filter(r => r.t2.np != null).map(r => r.t2.np)), m3: median(r3x.map(r => pos(r.t3))) };
+  }).filter(x => x.app).sort((a, b) => b.r2.length - a.r2.length || b.app - a.app);
+  const maxInn = Math.max(7, ...recs.flatMap(r => [r.t2, r.t3].filter(Boolean).map(x => x.inn)));
+  const W = 640, L = 86, R = 16, rowH = 40, T = 26, H = T + per.length * rowH + 22, x = v => L + v / maxInn * (W - L - R);
+  let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" style="max-width:' + W + 'px;display:block" role="img" aria-label="투수별 두 번째·세 번째 바퀴 시작 시점">';
+  for (let i = 0; i <= maxInn; i++) s += '<line x1="' + x(i) + '" x2="' + x(i) + '" y1="' + (T - 6) + '" y2="' + (H - 20) + '" class="osg"/>' + (i < maxInn ? '<text x="' + (x(i) + x(i + 1)) / 2 + '" y="' + (T - 10) + '" text-anchor="middle" class="ost">' + (i + 1) + '회</text>' : '');
+  per.forEach((p, i) => {
+    const cy = T + i * rowH + rowH / 2;
+    s += '<text x="' + (L - 8) + '" y="' + (cy + 4) + '" text-anchor="end" class="osx" style="font-size:13px">' + esc(p.n) + '</text>';
+    const dots = (arr, key, col, dy) => {
+      const grp = {};
+      arr.forEach(r => { const v = r[key], k = v.inn + ':' + v.o0; (grp[k] = grp[k] || []).push(r); });
+      Object.values(grp).forEach(rs => {
+        const v = rs[0][key], px = x(v.inn - 1 + v.o0 / 3 + 1 / 6), n = rs.length, rr = 4.5 + 2.2 * (Math.sqrt(n) - 1);
+        const tip = (key === 't2' ? '두 번째' : '세 번째') + ' 바퀴 시작 ' + whenTxt(v) + ' · ' + n + '경기: ' + rs.map(r => r.g.meta.date.slice(5).replace('-', '/') + ' vs ' + r.g.teams[1 - (r.g.us || 0)].name + '(' + ipTxt(r[key].ipOuts) + '이닝' + (r[key].np != null ? ', ' + r[key].np + '구' : '') + ')').join(', ');
+        s += '<g class="osb" data-tip="' + esc(tip) + '"><circle cx="' + px + '" cy="' + (cy + dy) + '" r="' + (rr + 4) + '" fill="transparent"/><circle cx="' + px + '" cy="' + (cy + dy) + '" r="' + rr + '" fill="' + col + '" stroke="var(--card)" stroke-width="1.5"/>' + (n > 1 ? '<text x="' + px + '" y="' + (cy + dy + 3.5) + '" text-anchor="middle" fill="#fff" font-size="10" font-weight="700">' + n + '</text>' : '') + '<title>' + esc(tip) + '</title></g>';
+      });
+    };
+    dots(p.r2, 't2', 'var(--s1)', -4); dots(p.r3x, 't3', 'var(--s2)', 5);
+    if (p.m2 != null) { const mx2 = x(p.m2 + 1 / 6); s += '<path d="M' + mx2 + ' ' + (cy + 9) + 'l-5 8h10z" fill="var(--ink)"/>'; }
+  });
+  s += '</svg>';
+  const atM = m => { let i = Math.floor(m), o = Math.round((m - i) * 3); if (o > 2) { i++; o = 0; } return (i + 1) + '회 ' + ['무사', '1사', '2사'][o]; };
+  const sum = per.filter(p => p.m2 != null).map(p => p.n + ' 투수는 보통 ' + atM(p.m2) + ' 무렵 두 번째 바퀴를 맞습니다(등판 후 ' + ipTxt(Math.round(p.ip2)) + '이닝' + (p.np2 != null ? ', ' + Math.round(p.np2) + '구' : '') + ', ' + p.r2.length + '경기 기준)');
+  return '<h3 style="margin-top:16px">두 번째 바퀴는 언제 오나</h3><div class="oswrap"><div class="oslg"><span><i style="background:var(--s1)"></i>두 번째 바퀴 시작</span><span><i style="background:var(--s2)"></i>세 번째 바퀴 시작</span><span>▲ 두 번째 바퀴 중앙값</span></div><div class="ttm">' + s + '</div></div>' +
+    (sum.length ? '<p class="ins">' + sum.slice(0, 4).map(esc).join('<br>') + '</p>' : '') +
+    '<div class="scroll"><table class="ps" style="min-width:0;margin-top:6px"><thead><tr><th class="l">투수</th><th>등판</th><th>선발</th><th>두 번째 바퀴까지 간 경기</th><th>보통 시작 시점</th><th>그때까지 투구 이닝</th><th>그때 투구 수</th><th>세 번째 바퀴까지 간 경기</th><th>보통 시작 시점</th></tr></thead><tbody>' +
+    per.map(p => { const at = m => m == null ? '-' : atM(m); return '<tr><td class="l">' + esc(p.n) + '</td><td>' + p.app + '</td><td>' + p.st + '</td><td>' + p.r2.length + '</td><td>' + at(p.m2) + '</td><td>' + (p.ip2 == null ? '-' : ipTxt(Math.round(p.ip2))) + '</td><td>' + (p.np2 == null ? '-' : Math.round(p.np2) + '구') + '</td><td>' + p.r3x.length + '</td><td>' + at(p.m3) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+    '<p class="small">점 안의 숫자는 같은 시점에 두 번째(세 번째) 바퀴를 맞은 경기 수입니다. 그 투수가 상대한 타순 자리를 다시 만나는 첫 타석을 두 번째 바퀴의 시작으로 봅니다. 구원 투수는 등판한 뒤 9명을 상대하면 두 번째 바퀴가 됩니다. 시작 시점은 중앙값이고, 점을 누르면 그 경기의 정확한 시점이 보입니다.</p>';
 }
 
 /* ---------- 누적 기록 ---------- */
