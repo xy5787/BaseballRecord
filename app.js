@@ -942,25 +942,44 @@ function openCompEdit(g) {
 /* ---------- 스프레이 차트 ----------
    타구 위치는 기록된 방향·수비 번호(첫 번째로 공을 잡은 수비수)와 타구 종류로 추정합니다.
    좌표: 홈플레이트 기준 각도(0 = 중견수 방향, + = 우익수 쪽)와 거리(피트) */
-const SP_POS = { 1: [0, 60], 2: [0, 18], 3: [36, 100], 4: [15, 145], 5: [-36, 100], 6: [-15, 145], 7: [-28, 265], 8: [0, 300], 9: [28, 265] };
+/* 우리 구장: 축구장 겸용 직사각형. 홈은 아래쪽 모서리 안쪽, 좌측 파울라인은 짧은 변, 우측 파울라인은 긴 변을 따라감.
+   좌표는 피트, 홈 = (0,0), 중견수 방향 = +y. 치수는 보내준 그림을 기준으로 잡은 근삿값 */
+const FIELD = (() => {
+  const r = Math.SQRT1_2, inset = 36, SH = 223, LG = 294;          // 모서리에서 홈까지, 짧은 변, 긴 변
+  const u = [-r, r], v = [r, r], B = [0, -inset];
+  const L = [B[0] + SH * u[0], B[1] + SH * u[1]], R = [B[0] + LG * v[0], B[1] + LG * v[1]], T = [L[0] + LG * v[0], L[1] + LG * v[1]];
+  return { u, v, B, L, R, T, SH, LG };
+})();
+function fenceDist(th) {
+  const d = [Math.sin(th * Math.PI / 180), Math.cos(th * Math.PI / 180)]; let best = Infinity;
+  [[FIELD.L, FIELD.T], [FIELD.T, FIELD.R]].forEach(([p, q]) => {
+    const e = [q[0] - p[0], q[1] - p[1]], den = d[0] * e[1] - d[1] * e[0]; if (Math.abs(den) < 1e-9) return;
+    const t = (p[0] * e[1] - p[1] * e[0]) / den, s = (p[0] * d[1] - p[1] * d[0]) / den;
+    if (t > 0 && s >= -0.02 && s <= 1.02) best = Math.min(best, t);
+  });
+  return best === Infinity ? 250 : best;
+}
+/* 수비 위치: 내야는 [각도, 피트], 외야는 [각도, 담장까지 거리의 비율] */
+const SP_POS = { 1: [0, 60], 2: [0, 18], 3: [36, 95], 4: [14, 135], 5: [-36, 95], 6: [-14, 135], 7: [-27, 0.72], 8: [0, 0.74], 9: [27, 0.72] };
 const SP_KIND = { '1B': ['단타', '#f0641e'], '2B': ['2루타', '#6b5bd6'], '3B': ['3루타', '#f2b705'], 'HR': ['홈런', '#e0367a'], OUT: ['아웃', '#8c9a92'], ROE: ['실책·야수선택', '#5aa9c9'] };
 const SP_BALL = ['1B', '2B', '3B', 'HR', 'GO', 'FO', 'LO', 'FF', 'IFF', 'SH', 'SF', 'DP', 'TP', 'FC', 'E'];
 function spHash(s) { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return ((h >>> 0) % 10000) / 10000; }
 function spPoint(code, fld, key) {
   const f = +(String(fld || '').match(/\d/) || [0])[0];
   if (!f) return null;
-  let [th, rr] = SP_POS[f];
   const of = f >= 7, j1 = spHash(key) - 0.5, j2 = spHash(key + 'r') - 0.5;
-  if (code === '1B') rr = of ? 205 : rr * 0.95;
-  else if (code === '2B') { rr = of ? 300 : 230; th = th * 1.3; }
-  else if (code === '3B') { rr = 325; th = th * 1.3; }
-  else if (code === 'HR') rr = 395 - Math.abs(th) * 1.2;
-  else if (code === 'FF') { th = f === 2 ? (j1 < 0 ? -60 : 60) : th + (th < 0 ? -18 : 18); rr = f === 2 ? 45 : Math.max(rr * 0.75, 80); }
-  else if (code === 'LO') rr = of ? rr * 0.9 : rr * 1.05;
-  else if (['FO', 'SF', 'IFF'].includes(code)) rr = of ? rr : rr * 1.1;
-  else if (of) rr = rr * 0.8; // 외야로 굴러간 땅볼·실책
+  let th = SP_POS[f][0], rr;
+  const fr = x => fenceDist(th) * x;
+  if (code === '2B' || code === '3B') th = th * 1.25;
   th += j1 * (of || ['2B', '3B', 'HR'].includes(code) ? 16 : 9);
-  rr *= 1 + j2 * (code === '1B' && of ? 0.3 : 0.14);
+  if (code !== 'FF') th = Math.max(-43, Math.min(43, th));
+  if (code === '1B') rr = of ? fr(0.64 + j2 * 0.2) : SP_POS[f][1] * (0.95 + j2 * 0.14);
+  else if (code === '2B') rr = fr(0.86 + j2 * 0.1);
+  else if (code === '3B') rr = fr(0.93 + j2 * 0.06);
+  else if (code === 'HR') rr = fr(1.07 + Math.abs(j2) * 0.08);
+  else if (code === 'FF') { th = f === 2 ? (j1 < 0 ? -62 : 62) : (SP_POS[f][0] < 0 ? -51 : 51) + j1 * 3; rr = f === 2 ? 30 + j2 * 10 : of ? 150 + j2 * 40 : 75 + j2 * 25; }
+  else if (of) rr = fr((code === 'LO' ? 0.62 : ['FO', 'SF', 'IFF'].includes(code) ? SP_POS[f][1] : 0.5) + j2 * 0.12);
+  else rr = SP_POS[f][1] * ((['FO', 'SF', 'IFF'].includes(code) ? 1.12 : code === 'LO' ? 1.05 : 1) + j2 * 0.14);
   return { th, rr };
 }
 function sprayData(list, mode, who) {
@@ -986,21 +1005,32 @@ function sprayNames(list, mode) {
   return [...s];
 }
 function sprayField(pts) {
-  const k = 0.72, X = th => Math.sin(th * Math.PI / 180), Y = th => Math.cos(th * Math.PI / 180);
-  const P = (th, r) => [(200 + r * k * X(th)).toFixed(1), (338 - r * k * Y(th)).toFixed(1)];
-  const fence = []; for (let th = -45; th <= 45; th += 3) fence.push(P(th, 330 + 60 * Math.cos(th * 2 * Math.PI / 180)).join(','));
-  const dirt = []; for (let th = -45; th <= 45; th += 5) dirt.push(P(th, 150).join(','));
-  const [hx, hy] = P(0, 0), b1 = P(45, 90), b2 = P(0, 127), b3 = P(-45, 90), lf = P(-45, 330), rf = P(45, 330), mound = P(0, 60);
-  let h = '<svg viewBox="0 0 400 350" class="spsvg" role="img" aria-label="스프레이 차트">' +
-    '<polygon points="' + hx + ',' + hy + ' ' + fence.join(' ') + '" fill="var(--spgrass)" stroke="var(--spline)" stroke-width="1.5"/>' +
-    '<polygon points="' + hx + ',' + hy + ' ' + dirt.join(' ') + '" fill="var(--spdirt)"/>' +
-    '<polygon points="' + [P(0, 0), b1, b2, b3].map(p => p.join(',')).join(' ') + '" fill="var(--spgrass)" stroke="#fff" stroke-width="1.2"/>' +
-    '<line x1="' + hx + '" y1="' + hy + '" x2="' + lf[0] + '" y2="' + lf[1] + '" stroke="#fff" stroke-width="1.5"/><line x1="' + hx + '" y1="' + hy + '" x2="' + rf[0] + '" y2="' + rf[1] + '" stroke="#fff" stroke-width="1.5"/>' +
-    '<circle cx="' + mound[0] + '" cy="' + mound[1] + '" r="4" fill="var(--spdirt)" stroke="#fff"/>' +
-    [b1, b2, b3].map(([x, y]) => '<rect x="' + (x - 3.5) + '" y="' + (y - 3.5) + '" width="7" height="7" fill="#fff" transform="rotate(45 ' + x + ' ' + y + ')"/>').join('') +
+  const k = 0.95, X0 = -178, Y0 = 352;
+  const px = ([x, y]) => [((x - X0) * k).toFixed(1), ((Y0 - y) * k).toFixed(1)];
+  const P = (th, r) => px([r * Math.sin(th * Math.PI / 180), r * Math.cos(th * Math.PI / 180)]);
+  const add = (p, d, s) => [p[0] + d[0] * s, p[1] + d[1] * s];
+  const poly = (ps, attrs) => '<polygon points="' + ps.map(p => px(p).join(',')).join(' ') + '" ' + attrs + '/>';
+  const line = (p, q, attrs) => { const [a1, b1] = px(p), [a2, b2] = px(q); return '<line x1="' + a1 + '" y1="' + b1 + '" x2="' + a2 + '" y2="' + b2 + '" ' + attrs + '/>'; };
+  const { u, v, B, L, R, T, SH, LG } = FIELD;
+  const fl = [fenceDist(-45) * Math.sin(-Math.PI / 4), fenceDist(-45) * Math.cos(Math.PI / 4)], fr = [fenceDist(45) * Math.sin(Math.PI / 4), fenceDist(45) * Math.cos(Math.PI / 4)];
+  // 축구장 표시(흐리게)
+  const C = add(B, [T[0] - B[0], T[1] - B[1]], 0.5), M1 = add(B, u, SH / 2), M2 = add(R, u, SH / 2);
+  const box = (M, dir, w, dep) => [add(M, u, -w / 2), add(M, u, w / 2), add(add(M, u, w / 2), dir, dep), add(add(M, u, -w / 2), dir, dep)];
+  const mv = [-v[0], -v[1]], soc = 'fill="none" stroke="#fff" stroke-opacity=".32" stroke-width="1.2"';
+  const circ = []; for (let i = 0; i < 36; i++) circ.push(add(add(C, u, 30 * Math.cos(i * Math.PI / 18)), v, 30 * Math.sin(i * Math.PI / 18)));
+  let h = '<svg viewBox="0 0 390 385" class="spsvg" role="img" aria-label="스프레이 차트 · 우리 구장">' +
+    poly([B, L, T, R], 'fill="var(--spgrass)" stroke="var(--spline)" stroke-width="2"') +
+    line(add(C, u, -SH / 2), add(C, u, SH / 2), soc) + poly(circ, soc) + poly(box(M1, v, 132, 54), soc) + poly(box(M2, mv, 132, 54), soc) + poly(box(M1, v, 60, 18), soc) + poly(box(M2, mv, 60, 18), soc);
+  const dirt = [[0, 0]]; for (let th = -45; th <= 45; th += 5) dirt.push([150 * Math.sin(th * Math.PI / 180), 150 * Math.cos(th * Math.PI / 180)]);
+  const b1 = [63.6, 63.6], b2 = [0, 127.3], b3 = [-63.6, 63.6];
+  h += poly(dirt, 'fill="var(--spdirt)"') + poly([[0, 0], b1, b2, b3], 'fill="var(--spgrass)" stroke="#fff" stroke-width="1.2"') +
+    line([0, 0], fl, 'stroke="#fff" stroke-width="1.6"') + line([0, 0], fr, 'stroke="#fff" stroke-width="1.6"');
+  const [mx, my] = px([0, 60]), [hx, hy] = px([0, 0]);
+  h += '<circle cx="' + mx + '" cy="' + my + '" r="4" fill="var(--spdirt)" stroke="#fff"/>' +
+    [b1, b2, b3].map(p => { const [x, y] = px(p); return '<rect x="' + (x - 3.5) + '" y="' + (y - 3.5) + '" width="7" height="7" fill="#fff" transform="rotate(45 ' + x + ' ' + y + ')"/>'; }).join('') +
     '<path d="M' + (hx - 5) + ' ' + (hy - 4) + 'h10v4l-5 4l-5-4z" fill="#fff"/>';
   const order = { OUT: 0, ROE: 1, '1B': 2, '2B': 3, '3B': 4, HR: 5 };
-  pts.slice().sort((a, b) => order[a.kind] - order[b.kind]).forEach((p, i) => {
+  pts.slice().sort((a, b) => order[a.kind] - order[b.kind]).forEach(p => {
     const [x, y] = P(p.th, p.rr), col = SP_KIND[p.kind][1], hollow = p.kind === 'OUT';
     h += '<circle class="spd" data-tip="' + esc(p.tip) + '" cx="' + x + '" cy="' + y + '" r="' + (hollow ? 4.6 : 5.4) + '" fill="' + (hollow ? 'none' : col) + '" stroke="' + (hollow ? col : 'rgba(0,0,0,.55)') + '" stroke-width="' + (hollow ? 1.8 : 1) + '"><title>' + esc(p.tip) + '</title></circle>';
   });
