@@ -938,6 +938,109 @@ function openCompEdit(g) {
   };
 }
 
+/* ---------- 스프레이 차트 ----------
+   타구 위치는 기록된 방향·수비 번호(첫 번째로 공을 잡은 수비수)와 타구 종류로 추정합니다.
+   좌표: 홈플레이트 기준 각도(0 = 중견수 방향, + = 우익수 쪽)와 거리(피트) */
+const SP_POS = { 1: [0, 60], 2: [0, 18], 3: [36, 100], 4: [15, 145], 5: [-36, 100], 6: [-15, 145], 7: [-28, 265], 8: [0, 300], 9: [28, 265] };
+const SP_KIND = { '1B': ['단타', '#f0641e'], '2B': ['2루타', '#6b5bd6'], '3B': ['3루타', '#f2b705'], 'HR': ['홈런', '#e0367a'], OUT: ['아웃', '#8c9a92'], ROE: ['실책·야수선택', '#5aa9c9'] };
+const SP_BALL = ['1B', '2B', '3B', 'HR', 'GO', 'FO', 'LO', 'FF', 'IFF', 'SH', 'SF', 'DP', 'TP', 'FC', 'E'];
+let spMode = 'bat', spWho = '', spOuts = true;
+function spHash(s) { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return ((h >>> 0) % 10000) / 10000; }
+function spPoint(code, fld, key) {
+  const f = +(String(fld || '').match(/\d/) || [0])[0];
+  if (!f) return null;
+  let [th, rr] = SP_POS[f];
+  const of = f >= 7, j1 = spHash(key) - 0.5, j2 = spHash(key + 'r') - 0.5;
+  if (code === '1B') rr = of ? 205 : rr * 0.95;
+  else if (code === '2B') { rr = of ? 300 : 230; th = th * 1.3; }
+  else if (code === '3B') { rr = 325; th = th * 1.3; }
+  else if (code === 'HR') rr = 395 - Math.abs(th) * 1.2;
+  else if (code === 'FF') { th = f === 2 ? (j1 < 0 ? -60 : 60) : th + (th < 0 ? -18 : 18); rr = f === 2 ? 45 : Math.max(rr * 0.75, 80); }
+  else if (code === 'LO') rr = of ? rr * 0.9 : rr * 1.05;
+  else if (['FO', 'SF', 'IFF'].includes(code)) rr = of ? rr : rr * 1.1;
+  else if (of) rr = rr * 0.8; // 외야로 굴러간 땅볼·실책
+  th += j1 * (of || ['2B', '3B', 'HR'].includes(code) ? 16 : 9);
+  rr *= 1 + j2 * (code === '1B' && of ? 0.3 : 0.14);
+  return { th, rr };
+}
+function sprayData(list, mode, who) {
+  const pts = [], noDir = { n: 0 };
+  list.forEach(g => {
+    const S = BS.replay(g), us = g.us || 0, t = mode === 'bat' ? us : 1 - us;
+    S.cells.forEach(c => {
+      if (c.t !== t || !SP_BALL.includes(c.code)) return;
+      const bat = (S.slots[t][c.s][c.pi] || {}).name || '';
+      const pit = S.pit[1 - t][(S.seg[t][c.seg] || {}).p || 0] || {};
+      if (who && (mode === 'bat' ? bat : pit.name) !== who) return;
+      const ev = g.events[c.ev] || {}, p = spPoint(c.code, ev.fld, g.id + ':' + c.id);
+      const kind = ['1B', '2B', '3B', 'HR'].includes(c.code) ? c.code : ['E', 'FC'].includes(c.code) ? 'ROE' : 'OUT';
+      if (!p) { if (kind !== 'OUT' && kind !== 'ROE') noDir.n++; return; }
+      pts.push(Object.assign(p, { kind, code: c.code, text: c.text, f: +(String(ev.fld).match(/\d/) || [0])[0], tip: g.meta.date + ' vs ' + g.teams[1 - us].name + ' · ' + c.inn + '회 · ' + (mode === 'bat' ? bat : (c.s + 1) + '번 타자 / 투수 ' + (pit.name || '')) + ' · ' + c.text }));
+    });
+  });
+  return { pts, noDir: noDir.n };
+}
+function sprayNames(list, mode) {
+  const s = new Set();
+  list.forEach(g => { const S = BS.replay(g), us = g.us || 0; if (mode === 'bat') S.slots[us].forEach(a => a.forEach(p => s.add(p.name))); else S.pit[us].forEach(p => { if (p.BF) s.add(p.name); }); });
+  return [...s];
+}
+function sprayField(pts) {
+  const k = 0.72, X = th => Math.sin(th * Math.PI / 180), Y = th => Math.cos(th * Math.PI / 180);
+  const P = (th, r) => [(200 + r * k * X(th)).toFixed(1), (338 - r * k * Y(th)).toFixed(1)];
+  const fence = []; for (let th = -45; th <= 45; th += 3) fence.push(P(th, 330 + 60 * Math.cos(th * 2 * Math.PI / 180)).join(','));
+  const dirt = []; for (let th = -45; th <= 45; th += 5) dirt.push(P(th, 150).join(','));
+  const [hx, hy] = P(0, 0), b1 = P(45, 90), b2 = P(0, 127), b3 = P(-45, 90), lf = P(-45, 330), rf = P(45, 330), mound = P(0, 60);
+  let h = '<svg viewBox="0 0 400 350" class="spsvg" role="img" aria-label="스프레이 차트">' +
+    '<polygon points="' + hx + ',' + hy + ' ' + fence.join(' ') + '" fill="var(--spgrass)" stroke="var(--spline)" stroke-width="1.5"/>' +
+    '<polygon points="' + hx + ',' + hy + ' ' + dirt.join(' ') + '" fill="var(--spdirt)"/>' +
+    '<polygon points="' + [P(0, 0), b1, b2, b3].map(p => p.join(',')).join(' ') + '" fill="var(--spgrass)" stroke="#fff" stroke-width="1.2"/>' +
+    '<line x1="' + hx + '" y1="' + hy + '" x2="' + lf[0] + '" y2="' + lf[1] + '" stroke="#fff" stroke-width="1.5"/><line x1="' + hx + '" y1="' + hy + '" x2="' + rf[0] + '" y2="' + rf[1] + '" stroke="#fff" stroke-width="1.5"/>' +
+    '<circle cx="' + mound[0] + '" cy="' + mound[1] + '" r="4" fill="var(--spdirt)" stroke="#fff"/>' +
+    [b1, b2, b3].map(([x, y]) => '<rect x="' + (x - 3.5) + '" y="' + (y - 3.5) + '" width="7" height="7" fill="#fff" transform="rotate(45 ' + x + ' ' + y + ')"/>').join('') +
+    '<path d="M' + (hx - 5) + ' ' + (hy - 4) + 'h10v4l-5 4l-5-4z" fill="#fff"/>';
+  const order = { OUT: 0, ROE: 1, '1B': 2, '2B': 3, '3B': 4, HR: 5 };
+  pts.slice().sort((a, b) => order[a.kind] - order[b.kind]).forEach((p, i) => {
+    const [x, y] = P(p.th, p.rr), col = SP_KIND[p.kind][1], hollow = p.kind === 'OUT';
+    h += '<circle class="spd" data-tip="' + esc(p.tip) + '" cx="' + x + '" cy="' + y + '" r="' + (hollow ? 4.6 : 5.4) + '" fill="' + (hollow ? 'none' : col) + '" stroke="' + (hollow ? col : 'rgba(0,0,0,.55)') + '" stroke-width="' + (hollow ? 1.8 : 1) + '"><title>' + esc(p.tip) + '</title></circle>';
+  });
+  return h + '</svg>';
+}
+function renderSpray(list) {
+  const box = $('spray'); if (!box) return;
+  const names = sprayNames(list, spMode); if (spWho && !names.includes(spWho)) spWho = '';
+  const { pts: all, noDir } = sprayData(list, spMode, spWho), pts = spOuts ? all : all.filter(p => p.kind !== 'OUT' && p.kind !== 'ROE');
+  const cnt = k => all.filter(p => p.kind === k).length;
+  const zone = z => pts.filter(p => (z === 'L' ? [5, 6, 7] : z === 'C' ? [1, 2, 8] : [3, 4, 9]).includes(p.f)).length;
+  const tot = pts.length || 1, outs = all.filter(p => p.kind === 'OUT'), oc = c => outs.filter(p => c.includes(p.code)).length;
+  const bar = (lab, n) => '<div class="spbar"><span>' + lab + '</span><i><b style="width:' + Math.round(n / tot * 100) + '%"></b></i><em>' + n + ' · ' + Math.round(n / tot * 100) + '%</em></div>';
+  box.innerHTML = '<div class="row" style="margin-bottom:8px"><div class="tg" id="spMode"><button data-sm="bat" aria-pressed="' + (spMode === 'bat') + '">우리 타자 타구</button><button data-sm="pit" aria-pressed="' + (spMode === 'pit') + '">우리 투수 피타구</button></div>' +
+    '<select id="spWho" aria-label="선수" style="min-height:44px;font-size:16px;border:1px solid var(--line);border-radius:10px;padding:6px 10px;background:var(--card)"><option value="">' + (spMode === 'bat' ? '타자 전체' : '투수 전체') + '</option>' + names.map(n => '<option' + (n === spWho ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select>' +
+    '<label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="spOuts"' + (spOuts ? ' checked' : '') + ' style="width:20px;height:20px">아웃·실책 타구도 표시</label></div>' +
+    '<div class="spwrap"><div id="spChart" class="spchart">' + sprayField(pts) +
+    '<div class="splg">' + ['1B', '2B', '3B', 'HR', 'ROE', 'OUT'].filter(k => spOuts || !['OUT', 'ROE'].includes(k)).map(k => '<span><i style="' + (k === 'OUT' ? 'border:2px solid ' + SP_KIND[k][1] : 'background:' + SP_KIND[k][1]) + '"></i>' + SP_KIND[k][0] + ' ' + cnt(k) + '</span>').join('') + '</div></div>' +
+    '<div class="spside"><b>방향</b>' + bar('좌측 (5·6·7)', zone('L')) + bar('중앙 (1·2·8)', zone('C')) + bar('우측 (3·4·9)', zone('R')) +
+    (spOuts && outs.length ? '<b style="margin-top:12px">아웃 타구 종류</b>' + (() => { const o = outs.length || 1, b2 = (l, n) => '<div class="spbar"><span>' + l + '</span><i><b style="width:' + Math.round(n / o * 100) + '%"></b></i><em>' + n + '</em></div>'; return b2('땅볼', oc(['GO', 'DP', 'TP', 'SH'])) + b2('뜬공', oc(['FO', 'FF', 'IFF', 'SF'])) + b2('직선타', oc(['LO'])); })() : '') +
+    '<p class="small">점 위치는 기록한 방향·수비 번호와 타구 종류로 잡은 대략적인 위치입니다. 점을 누르면 어떤 타석인지 보입니다.' + (noDir ? ' 방향을 기록하지 않은 안타 ' + noDir + '개는 빠져 있습니다.' : '') + '</p>' +
+    '<button class="btn" id="spImg">차트 이미지 저장</button></div></div>';
+  $('spMode').onclick = e => { const b = e.target.closest('[data-sm]'); if (!b) return; spMode = b.dataset.sm; spWho = ''; renderSpray(list); };
+  $('spWho').onchange = e => { spWho = e.target.value; renderSpray(list); };
+  $('spOuts').onchange = e => { spOuts = e.target.checked; renderSpray(list); };
+  $('spChart').onclick = e => { const d = e.target.closest('.spd'); if (d) toast(d.dataset.tip); };
+  $('spImg').onclick = async e => {
+    const btn = e.currentTarget, lbl = btn.textContent; btn.disabled = true; btn.textContent = '만드는 중…';
+    try {
+      const h2c = await loadLib('html2canvas'), x = document.createElement('div'); x.className = 'xpbox';
+      x.innerHTML = '<div class="xph"><b>' + esc(G ? G.teams[US()].name : '') + ' 스프레이 차트 · ' + esc(spWho || (spMode === 'bat' ? '타자 전체' : '투수 전체')) + '</b><span>' + esc(scopeLabel()) + (spMode === 'pit' ? ' · 우리 투수 피타구' : '') + '</span></div><div style="width:560px">' + $('spChart').innerHTML + '</div>';
+      document.body.appendChild(x); const c = await h2c(x, { scale: 2, backgroundColor: '#ffffff', logging: false }); x.remove();
+      const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+      const ok = await saveFile(safeName('스프레이_' + (spWho || '전체') + '_' + scopeLabel()) + '.png', blob);
+      if (!ok) { openSheet('스프레이 차트', '이미지를 길게 눌러 저장하세요.', '<img alt="스프레이 차트" style="max-width:100%" src="' + URL.createObjectURL(blob) + '"><div class="foot"><span></span><button class="btn" data-close>닫기</button></div>'); }
+    } catch (er) { toast('이미지를 만들지 못했습니다(인터넷 연결 확인)'); }
+    finally { btn.disabled = false; btn.textContent = lbl; }
+  };
+}
+
 /* ---------- 누적 기록 ---------- */
 const SF_KEY = 'bsk-stats-filter';
 let stF = null, stSort = { bat: ['PA', -1], pit: ['outs', -1] };
@@ -1029,10 +1132,12 @@ function renderStats() {
   $('stOut').innerHTML =
     '<div class="kpi"><div><b>' + rc.n + '</b><span>경기</span></div><div><b>' + rc.W + '승 ' + rc.L + '패' + (rc.D ? ' ' + rc.D + '무' : '') + '</b><span>승률 ' + wp + (rc.P ? ' · 진행 중 ' + rc.P : '') + '</span></div><div><b>' + rc.RF + ' : ' + rc.RA + '</b><span>득점 : 실점</span></div></div>' +
     '<details><summary class="small" style="cursor:pointer;min-height:40px;display:flex;align-items:center">포함된 경기 ' + list.length + '개 보기</summary><ul class="gl">' + list.map(g => { const s = BS.replay(g), r = gameResult(s, g); return '<li><div class="t"><b>' + esc(g.meta.date) + ' vs ' + esc(g.teams[1 - (g.us || 0)].name) + '</b><span class="small">' + esc(compOf(g)) + ' · ' + esc(stageLabel(stageOf(g))) + (g.meta.league ? ' · ' + esc(g.meta.league) : '') + ' · ' + r.rf + ' : ' + r.ra + ' ' + (r.r || '진행 중') + '</span></div></li>'; }).join('') + '</ul></details>' +
+    '<h3>타구 분포 (스프레이 차트)</h3><div id="spray"></div>' +
     '<h3>타자 누적</h3><div class="scroll"><table class="ps st" style="min-width:0"><thead><tr>' + th(BCOLS, stSort.bat, 'bat') + '</tr></thead><tbody>' + bt.map(b => '<tr>' + BCOLS.map(([k]) => '<td>' + esc(batText(b, k)) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' +
     '<h3>투수 누적</h3><div class="scroll"><table class="ps st" style="min-width:0"><thead><tr>' + th(PCOLS, stSort.pit, 'pit') + '</tr></thead><tbody>' + pt.map(p => '<tr>' + PCOLS.map(([k]) => '<td>' + esc(pitText(p, k)) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' +
     '<p class="small">타율·출루율·장타율은 이 범위의 합계로 계산합니다. 평균자책은 7이닝 기준(자책×7÷이닝)으로, 4이닝만 던졌어도 7이닝으로 환산됩니다. 자책은 규칙에 따라 자동 계산하며, 수비 시트에서 직접 고친 값이 있으면 그 값을 씁니다. 선수는 이름으로 묶습니다.</p>' +
     '<div class="exp"><button class="btn" id="stCpB">타자 누적 복사</button><button class="btn" id="stCpP">투수 누적 복사</button><button class="btn pri" id="stX">엑셀(.xlsx) 저장</button></div>';
+  renderSpray(list);
   $('stCpB').onclick = () => copy(tsv(stTable('bat', bt)), '타자 누적');
   $('stCpP').onclick = () => copy(tsv(stTable('pit', pt)), '투수 누적');
   $('stX').onclick = e => exportStatsXlsx(e.currentTarget, list, bt, pt);
