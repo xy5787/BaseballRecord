@@ -274,7 +274,7 @@ function advItems(list) {
   const sb = list.filter(x => x.code === 'SB').length;
   if (sb) out.push('SB' + (sb > 1 ? ' ' + sb : ''));
   list.filter(x => x.code && x.code !== 'SB' && (x.to === 'X' || ['WP', 'PB', 'BK', 'RE', 'OA'].includes(x.code))).forEach(x => out.push(x.by + (x.to === 'X' ? ' 아웃' : '')));
-  list.filter(x => !x.code && x.to === 'X').forEach(() => out.push('주루사'));
+  list.filter(x => !x.code && x.to === 'X').forEach(x => out.push(x.ot ? (x.ob ? BS.BASE[x.ob] + ' ' : '') + ({ F: '포스아웃', T: '태그아웃', A: '귀루 아웃' }[x.ot] || '주루사') : '주루사'));
   return out.map(esc);
 }
 /* 주루·타점 칸. 대주자가 들어오면 그 뒤의 주루·득점은 대주자 이름 아래에 적습니다 */
@@ -439,7 +439,7 @@ function commit(ev, quiet) {
 /* ---------- 결과 입력 시트 ---------- */
 function startPA(code) {
   const d = BS.BY[code], def = BS.defaults(S, code);
-  draft = { t: 'pa', code, fld: d.dflt || '', mv: def.mv, me: {}, mo: {}, bTo: def.bTo, rbiAuto: true, rbi: 0, noRun: false, memo: '' };
+  draft = { t: 'pa', code, fld: d.dflt || '', mv: def.mv, me: {}, mo: {}, ot: {}, ob: {}, bTo: def.bTo, rbiAuto: true, rbi: 0, noRun: false, memo: '' };
   if (overrideSlot != null) draft.slot = overrideSlot;
   if (ed && ed.fix != null && G.events[ed.fix].t === 'pa') draft.memo = G.events[ed.fix].memo || '';
   const ev = buildEv(), v = BS.validate(S, ev, G);
@@ -457,6 +457,7 @@ function buildEv() {
   if (draft.memo) ev.memo = draft.memo;
   if (draft.fld) ev.fld = draft.fld;
   const mo = {}; Object.keys(draft.mo || {}).forEach(k => { if (draft.mo[k]) mo[k] = 1; }); if (Object.keys(mo).length) ev.mo = mo;
+  ['ot', 'ob'].forEach(key => { const o = {}; Object.keys(draft[key] || {}).forEach(k => { if (draft[key][k] != null) o[k] = draft[key][k]; }); if (Object.keys(o).length) ev[key] = o; });
   if (draft.t === 'pa') {
     ev.bTo = draft.bTo;
     const me = {}; Object.keys(draft.me).forEach(k => { if (draft.me[k]) me[k] = 1; }); if (Object.keys(me).length) ev.me = me;
@@ -499,6 +500,16 @@ function updDraft() {
   [3, 2, 1].forEach(b => { if (S.bases[b]) rows.push(b); });
   if (isPA) rows.push(0);
   let r = '';
+  const oiD = isPA ? BS.outInfo(S, buildEv()) : {}, frc = {};
+  if (S.bases[1]) { frc[1] = 1; if (S.bases[2]) { frc[2] = 1; if (S.bases[3]) frc[3] = 1; } }
+  const FLYC = ['FO', 'LO', 'FF', 'IFF', 'SF'];
+  const outLine = b => {
+    const o = oiD[b]; if (!o || o.ot === 'C' || o.ot === 'K') return '';
+    const opts = b === 0 ? [['F', '1루 포스(송구·베이스 터치)'], ['T', '태그']] : [['F', '포스'], ['T', '태그']].concat(FLYC.includes(draft.code) || draft.code === 'DP' || draft.code === 'TP' ? [['A', '귀루 실패']] : []);
+    let h = '<div class="ox"><span>' + (draft.ot[b] ? '아웃 종류' : '아웃 종류 <em>(자동)</em>') + '</span>' + opts.map(([v, l]) => '<button data-ot="' + b + ':' + v + '" aria-pressed="' + (o.ot === v) + '"' + (v === 'F' && b > 0 && !frc[b] ? ' disabled title="뒤 베이스가 비어 있어 포스 상태가 아닙니다"' : '') + '>' + l + '</button>').join('');
+    if (b > 0 && o.ot !== 'F') h += '<span>위치</span>' + [b, b + 1, b + 2, 4].filter((x, i, a2) => x <= 4 && a2.indexOf(x) === i).map(x => '<button data-ob="' + b + ':' + x + '" aria-pressed="' + (o.ob === x) + '">' + (x === 4 ? '홈' : x + '루') + '</button>').join('');
+    return h + (o.tx ? '<b class="otx">' + esc(o.tx) + '</b>' : '') + '</div>';
+  };
   if (rows.length) {
     r = '<div class="sec"><b>' + (isPA ? '타자·주자 결과 (기본값을 제안했어요)' : '주자 결과') + '</b>';
     rows.forEach(b => {
@@ -508,7 +519,7 @@ function updDraft() {
       r += '<div class="rr"><div class="who"><b>' + (b === 0 ? '타자' : b + '루 주자') + '</b>' + esc(nm) + '</div><div class="chips">' +
         opts.map(([v, l]) => '<button data-b="' + b + '" data-to="' + v + '" class="' + (v === 'X' ? 'x' : '') + '" aria-pressed="' + (to === v) + '"' + (v !== 'X' && v < b ? ' disabled' : '') + '>' + l + '</button>').join('') +
         (isPA ? '<button class="e" data-me="' + b + '" aria-pressed="' + !!draft.me[b] + '" title="실책으로 진루">실책</button>' : '') +
-        (to !== 'X' && (b > 0 || !NO_MO.includes(draft.code)) ? '<button class="e" data-mo="' + b + '" aria-pressed="' + !!(draft.mo || {})[b] + '" title="실책이 없었다면 이 주자(타자)는 아웃이었음: 자책점 계산에 아웃으로 반영">실책 없으면 아웃</button>' : '') + '</div></div>';
+        (to !== 'X' && (b > 0 || !NO_MO.includes(draft.code)) ? '<button class="e" data-mo="' + b + '" aria-pressed="' + !!(draft.mo || {})[b] + '" title="실책이 없었다면 이 주자(타자)는 아웃이었음: 자책점 계산에 아웃으로 반영">실책 없으면 아웃</button>' : '') + '</div>' + (isPA && to === 'X' ? outLine(b) : '') + '</div>';
     });
     r += '</div>';
   }
@@ -541,7 +552,10 @@ $('sh').addEventListener('click', e => {
     const bb = +b.dataset.b, to = b.dataset.to === 'X' ? 'X' : +b.dataset.to;
     if (bb === 0) draft.bTo = to; else draft.mv[bb] = to;
     if (to === 'X' && draft.mo) draft.mo[bb] = false;
+    if (to !== 'X') { if (draft.ot) delete draft.ot[bb]; if (draft.ob) delete draft.ob[bb]; }
   } else if (b.dataset.me != null) { const k = b.dataset.me; draft.me[k] = !draft.me[k]; if (!draft.me[k] && draft.mo) draft.mo[k] = false; }
+  else if (b.dataset.ot) { const [k, v] = b.dataset.ot.split(':'); draft.ot = draft.ot || {}; draft.ot[k] = v; if (v === 'F' && draft.ob) delete draft.ob[k]; }
+  else if (b.dataset.ob) { const [k, v] = b.dataset.ob.split(':'); draft.ob = draft.ob || {}; draft.ob[k] = +v; }
   else if (b.dataset.mo != null) { const k = b.dataset.mo; draft.mo = draft.mo || {}; draft.mo[k] = !draft.mo[k]; if (draft.t === 'pa' && draft.mo[k]) draft.me[k] = true; }
   else if (b.dataset.rbi) {
     if (b.dataset.rbi === 'auto') draft.rbiAuto = true;
@@ -1830,8 +1844,8 @@ const KBO_SYM = {
   '1B': ['/', '안타. 홈→1루 선을 긋고 타구 방향 수비 번호. 내야안타는 둥근 표시'], '2B': ['>', '2루타. 1루·2루까지 두 선'], '3B': ['∧', '3루타. 3루까지 세 선'], HR: ['◇', '홈런. 다이아몬드 전체 + 가운데 득점 표시'],
   BB: ['B', '볼넷'], IBB: ['IB', '고의4구'], HBP: ['HP', '몸에 맞는 볼(사구)'], E: ['E6', '실책 출루. E를 수비 번호 앞에'], FC: ['FC6-4', '야수선택. 송구 순서를 붙임'], CI: ['#2E', '타격방해(포수 실책)'],
   KWP: ['ꓘW', '낫아웃 폭투 출루(거꾸로 K)'], KPB: ['ꓘP', '낫아웃 포일 출루'], KE: ['ꓘE', '낫아웃 실책 출루'], K: ['K', '삼진(볼카운트 칸 마지막이 ⊖ 헛스윙)'], KL: ['K', '삼진(볼카운트 칸 마지막이 ○ 루킹). 공식 기록법에는 거꾸로 K 루킹 표기가 없음'], KO: ['ꓘ2-3', '낫아웃 상황에서 아웃'],
-  GO: ['6-3', '땅볼 아웃. 송구 순서. 혼자 베이스를 밟으면 3A'], FO: ['F8', '플라이 아웃'], LO: ['L6', '직선타 아웃'], FF: ['f2', '파울 플라이 아웃(소문자 f)'], IFF: ['IF6', '인필드 플라이'],
-  SH: ['1-3 (네모+물결)', '희생번트'], SF: ['F8 (네모)', '희생플라이'], DP: ['6-4 / 4-3', '병살. 주자 칸과 타자 칸에 나눠 적음'], TP: ['5 / 5-4 / 4-3', '삼중살']
+  GO: ['6-3', '땅볼 아웃. 송구 순서. 혼자 베이스를 밟으면 3A(1루 A·2루 B·3루 C·홈 H), 태그하면 3T'], FO: ['F8', '플라이 아웃'], LO: ['L6', '직선타 아웃'], FF: ['f2', '파울 플라이 아웃(소문자 f)'], IFF: ['IF6', '인필드 플라이'],
+  SH: ['1-3 (네모+물결)', '희생번트'], SF: ['F8 (네모)', '희생플라이'], DP: ['6-4 / 4-3', '병살. 주자 칸과 타자 칸에 나눠 적고 두 칸 오른쪽에 )) 표시. 1루를 먼저 밟은 역포스 병살은 타자 3A · 주자 3-6T'], TP: ['5 / 5-4 / 4-3', '삼중살']
 };
 const KBO_RUN = { SB: ['S₂', '도루. 아래 숫자는 그때 타석에 선 타순'], CS: ['CS2-6', '도루 실패'], WP: ['W₂', '폭투 진루. 뒷주자는 (W₂)'], PB: ['P₂', '포일 진루'], BK: ['BK₂', '보크 진루'], PO: ['1-3', '견제사. 송구 순서'], RE: ['E6', '실책 진루'], OA: ['OA', '기타 진루·아웃(공식 기호 없음)'] };
 function kboMain(c) {
@@ -1840,10 +1854,10 @@ function kboMain(c) {
     case '1B': case '2B': case '3B': case 'HR': return f;
     case 'BB': return 'B'; case 'IBB': return 'IB'; case 'HBP': return 'HP';
     case 'E': return 'E' + f; case 'FC': return 'FC' + f; case 'CI': return '#2E';
-    case 'K': case 'KL': return 'K'; case 'KO': return 'ꓘ' + (f || '2-3'); case 'KWP': return 'ꓘW'; case 'KPB': return 'ꓘP'; case 'KE': return 'ꓘE' + f;
-    case 'GO': return parts.length > 1 ? f : f + 'A';
-    case 'FO': return 'F' + f; case 'LO': return 'L' + f; case 'FF': return 'f' + f; case 'IFF': return 'IF' + f; case 'SF': return 'F' + f; case 'SH': return f;
-    case 'DP': case 'TP': return c.outNo ? (parts.length > 1 ? parts.slice(-2).join('-') : f) : f;
+    case 'K': case 'KL': return 'K'; case 'KO': return 'ꓘ' + (c.btx || f || '2-3'); case 'KWP': return 'ꓘW'; case 'KPB': return 'ꓘP'; case 'KE': return 'ꓘE' + f;
+    case 'GO': return c.btx || (parts.length > 1 ? f : f + 'A');
+    case 'FO': return 'F' + f; case 'LO': return 'L' + f; case 'FF': return 'f' + f; case 'IFF': return 'IF' + f; case 'SF': return 'F' + f; case 'SH': return c.btx || f;
+    case 'DP': case 'TP': return c.outNo ? (c.btx || (parts.length > 1 ? parts.slice(-2).join('-') : f)) : f;
   }
   return c.text;
 }
@@ -1857,11 +1871,12 @@ function kboText(c) {
 const runSym = code => ({ SB: 'S', CS: 'CS', WP: 'W', PB: 'P', BK: 'BK', PO: '견제', RE: 'E', OA: 'OA' }[code] || code);
 /* 주자 칸 글자: [텍스트, 동그라미 여부, 아래첨자] */
 function advLabel(S, a) {
+  if (a.to === 'X' && a.tx) return [a.pa || a.code === 'PO' || a.code === 'OA' ? a.tx : (a.code === 'CS' ? 'CS' : runSym(a.code)) + a.tx, false];
   if (a.pa) {
     if (a.to === 'X') {
       const pc = S.cells[a.ci] || {}, f = dsh(pc.fld), parts = f ? f.split('-') : [];
       if ((pc.code === 'DP' || pc.code === 'TP') && parts.length > 1) { const k = Math.max(0, (a.on || 1) - (pc.o0 || 0) - 1); return [parts.slice(k, k + 2).join('-'), false]; }
-      return [f || 'X', false];
+      return [(a.ot === 'T' ? (f ? f + 'T' : 'T') : f || ''), false];
     }
     if (a.e) return ['(E)', false];
     return a.rbi && a.to === 4 ? [HANJA[a.bo] || a.bo, true] : ['(' + (HANJA[a.bo] || a.bo) + ')', false];
@@ -1896,6 +1911,7 @@ function kboCell(S, c, opt) {
   let s = '<svg viewBox="0 0 100 84" width="100" height="84" class="kc" aria-hidden="true" font-family="Pretendard, -apple-system, \'Apple SD Gothic Neo\', \'Noto Sans KR\', \'Malgun Gothic\', sans-serif">';
   s += '<line x1="13" y1="0" x2="13" y2="84" class="kl"/><path d="M56 67L80 43L56 19L32 43Z" class="kd"/>';
   if (opt.end) s += '<line x1="40" y1="62" x2="62" y2="24" class="kx"/><line x1="50" y1="62" x2="72" y2="24" class="kx"/>';
+  if (opt.dp) s += '<path d="M91 31q4 11 0 22M95.5 31q4 11 0 22" class="ko"/>';
   if (opt.wave) s += '<path d="M0 2' + Array.from({ length: 10 }, (_, i) => 'q2.5 ' + (i % 2 ? 3 : -3) + ' 5 0').join('') + '" class="kw"/>';
   if (!c) return kInline(s + '</svg>');
   // 볼카운트
@@ -1923,7 +1939,7 @@ function kboCell(S, c, opt) {
   if (c.reach && c.reach < 4 && c.reach > Math.max(1, seg)) put(c.reach - 1, [c.be ? '→E' : '→', false]);
   // 이후 주루
   const adv = c.adv || [];
-  adv.forEach(a => { if (a.void) return; const lb = advLabel(S, a); if (a.to === 'X') put(a.fr || 1, lb); else put(a.to - 1, lb); });
+  adv.forEach(a => { if (a.void) return; const lb = advLabel(S, a); if (a.to === 'X') put(a.ob != null ? (a.ob > a.fr ? a.ob - 1 : a.fr) : (a.fr || 1), lb); else put(a.to - 1, lb); });
   Object.keys(Q).forEach(q => {
     const [x, yy, anc] = QA[q], items = Q[q];
     let tx = '';
@@ -1957,6 +1973,8 @@ function kboSheet(t, opt) {
   const endAt = {};
   cells.filter(c => c.end).forEach(c => { const ns = (c.s + 1) % n; if (!at[ns + ':' + c.col]) endAt[ns + ':' + c.col] = 1; });
   // 투수 교체: 새 투수가 처음 상대한 타자 칸
+  const dpm = {};
+  cells.filter(c => c.code === 'DP' || c.code === 'TP').forEach(c => { dpm[c.id] = 1; cells.forEach(x => { if ((x.adv || []).some(q => q.to === 'X' && q.ci === c.id)) dpm[x.id] = 1; }); });
   const wave = {}; let prevP = null;
   cells.forEach(c => { const p = (S.seg[t][c.seg] || {}).p; if (prevP != null && p !== prevP) wave[c.id] = 1; prevP = p; });
   let h = '<table class="kbo"><thead><tr><th>위치</th><th class="l">선수</th><th>타순</th>';
@@ -1968,7 +1986,7 @@ function kboSheet(t, opt) {
     h += '<tr><td class="kp">' + a.map(p => '<div>' + esc(code(p)) + '</div>').join('') + '</td><td class="nm kn2">' + a.map((p, i) => '<div' + (i ? ' class="ksb"' : '') + '>' + esc(BS.pLabel(p)) + (i && p.inn ? '<small> ' + p.inn + '회</small>' : '') + '</div>').join('') + '</td><td class="ko2">' + (s + 1) + '</td>';
     for (let k = 1; k <= C; k++) {
       const c = at[s + ':' + k], first = c && c.pi > 0 && !cells.some(x => x.s === s && x.pi === c.pi && x.id < c.id);
-      h += '<td class="kcell' + (c ? '' : ' em') + (first ? ' ksub1' : '') + (live && s === curSlot() && k === nxCol ? ' nx' : '') + '"' + (c ? ' data-cell="' + c.id + '"' : '') + '>' + kboCell(S, c, { end: endAt[s + ':' + k], wave: c && wave[c.id] }) + '</td>';
+      h += '<td class="kcell' + (c ? '' : ' em') + (first ? ' ksub1' : '') + (live && s === curSlot() && k === nxCol ? ' nx' : '') + '"' + (c ? ' data-cell="' + c.id + '"' : '') + '>' + kboCell(S, c, { end: endAt[s + ':' + k], wave: c && wave[c.id], dp: c && dpm[c.id] }) + '</td>';
     }
     h += '<td class="kt2">' + sum('AB') + '</td><td class="kt2">' + sum('R') + '</td><td class="kt2">' + sum('H') + '</td><td class="kt2">' + sum('RBI') + '</td><td class="kt2">' + (sum('BB') + sum('HBP')) + '</td><td class="kt2">' + sum('SO') + '</td></tr>';
   }

@@ -72,6 +72,63 @@ function forcedBases(bases) { // 타자가 타자주자가 될 때 밀려나는 
   return f;
 }
 
+
+/* 포스·태그 판별 (공식기록법 ⑨~⑪)
+   - 땅볼·번트·야수선택·병살: 뒤 베이스가 모두 찬 주자(타자주자 포함)는 포스, 나머지는 태그
+   - 역포스 병살(1루수가 먼저 1루를 밟고 2루 송구 등)이면 앞 주자의 포스가 풀려 태그
+   - 뜬공 뒤 주자 아웃은 귀루 실패(원래 베이스에서 아웃), 도루 실패·견제사·안타 뒤 주루사는 태그
+   - 혼자 처리한 포스·귀루 아웃은 베이스 기호(1루 A, 2루 B, 3루 C, 홈 H), 태그 아웃은 T
+   ev.ot / ev.ob 로 사람이 바꾼 값이 있으면 그것을 따름 */
+const LET = { 1: 'A', 2: 'B', 3: 'C', 4: 'H' };
+const CHAIN = ['GO', 'FC', 'DP', 'TP', 'SH', 'KO'];
+function outInfo(S, ev) {
+  const res = {}, mv = ev.mv || {}, ov = ev.ot || {}, obv = ev.ob || {};
+  const p = String(ev.fld || '').replace(/→/g, '-').split('-').filter(Boolean);
+  const rOut = [3, 2, 1].filter(b => S.bases[b] && mv[b] === 'X');
+  if (ev.t === 'run') {
+    rOut.forEach(b => {
+      const ob = obv[b] != null ? +obv[b] : (ev.code === 'PO' ? b : Math.min(4, b + 1)), ot = ov[b] === 'A' ? 'A' : 'T';
+      res[b] = { ot, ob, tx: p.length ? p.join('-') + (ot === 'T' ? 'T' : p.length === 1 ? LET[ob] : '') : '' };
+    });
+    return res;
+  }
+  const d = BY[ev.code]; if (!d) return res;
+  const forced = forcedBases(S.bases), fly = FLY_FIRST.includes(ev.code);
+  const batOut = ev.bTo === 'X', nOut = rOut.length + (batOut ? 1 : 0);
+  const multi = ev.code === 'DP' || ev.code === 'TP', ground = ['GO', 'FC', 'DP', 'TP', 'SH'].includes(ev.code);
+  const reverse = multi && batOut && p[0] === '3' && p.length === nOut;
+  const flyDP = multi && batOut && (/^[789]$/.test(p[0] || '') || rOut.some(b => ov[b] === 'A'));
+  rOut.forEach(b => {
+    let ot = fly || flyDP ? 'A' : ground && forced[b] && !reverse ? 'F' : 'T';
+    if (ov[b] && (ov[b] !== 'F' || forced[b])) ot = ov[b];
+    let ob = ot === 'A' ? b : Math.min(4, b + 1);
+    if (ot !== 'F' && obv[b] != null) ob = +obv[b];
+    res[b] = { ot, ob };
+  });
+  if (batOut) {
+    let ot;
+    if (fly || flyDP) ot = 'C';
+    else if (d.cat === 'so' && ev.code !== 'KO') ot = 'K';
+    else if (ev.code === 'KO') ot = p.length === 1 ? 'T' : 'F';
+    else if (d.cat === 'hit') ot = 'T';
+    else ot = 'F';
+    if ((ov[0] === 'F' || ov[0] === 'T') && ot !== 'C' && ot !== 'K') ot = ov[0];
+    res[0] = { ot, ob: d.cat === 'hit' ? (obv[0] != null ? +obv[0] : Math.min(4, d.b + 1)) : 1 };
+  }
+  if (CHAIN.includes(ev.code) && p.length) {
+    const order = (reverse || flyDP) ? [0].concat(rOut) : rOut.concat(batOut ? [0] : []);
+    const seg = order.map((k, i) => p.length === order.length + 1 ? p.slice(i, i + 2) : p.length === order.length ? (i ? p.slice(i - 1, i + 1) : [p[0]]) : (k === 0 && p.length > 1 ? p.slice(-2) : p));
+    order.forEach((k, i) => {
+      const r = res[k], s = seg[i]; if (!r || !s) return;
+      r.tx = r.ot === 'C' ? 'F' + s[0] : s.join('-') + (r.ot === 'T' ? 'T' : s.length === 1 ? LET[r.ob] : '');
+    });
+  }
+  res.reverse = reverse; res.flyDP = flyDP;
+  res.forceDP = multi && batOut && !flyDP && [0].concat(rOut).every(k => res[k] && (res[k].ot === 'F' || (reverse && k !== 0)));
+  return res;
+}
+const OT_KO = { F: '포스아웃', T: '태그아웃', A: '귀루 아웃' };
+
 function newState(game) {
   const L = game.teams.map(tm => tm.lineup.map((p, i) => [Object.assign({}, p, { src: 'L' + i })]));
   const S = {
@@ -166,6 +223,9 @@ function applyPA(S, ev, game, idx) {
   if (ev.code === 'SF') B.SF++;
   if (d.e) S.errs[f]++;
   const label = String(s + 1), mv = ev.mv || {}, me = ev.me || {};
+  const oi = outInfo(S, ev);
+  if (oi[0]) { cell.bot = oi[0].ot; cell.bob = oi[0].ob; cell.btx = oi[0].tx || ''; }
+  if (oi.forceDP) cell.gdp = true;
   const old = S.bases.slice(); S.bases = [null, null, null, null];
   const noRun = !!ev.noRun, parts = [], eff0 = S.outs + S.xo, inhOut = [], sc = [];
   /* 자책 재구성(9.16): '실책이 없었다면 아웃'인 주자·타자는 아웃으로 셈. 재구성 아웃이 3개에 닿는 플레이의 득점은 비자책 */
@@ -178,12 +238,12 @@ function applyPA(S, ev, game, idx) {
     const to = mv[b] != null ? mv[b] : b, rc = S.cells[r.cell];
     const tag = label + (me[b] ? 'E' : '');
     if (me[b] || mo[b]) { S.errs[f]++; r.aided = true; }
-    if (to === 'X') { S.outs++; rc.outNo = S.outs; rc.adv.push({ to: 'X', by: tag, fr: b, bo: s + 1, pa: 1, ci: cell.id, on: S.outs, e: !!me[b] }); P.outs++; if (r.resp != null && r.resp !== S.pc[f]) inhOut.push(r); }
+    if (to === 'X') { S.outs++; rc.outNo = S.outs; rc.adv.push({ to: 'X', by: tag, fr: b, bo: s + 1, pa: 1, ci: cell.id, on: S.outs, e: !!me[b], ot: (oi[b] || {}).ot, ob: (oi[b] || {}).ob, tx: (oi[b] || {}).tx || '' }); P.outs++; if (r.resp != null && r.resp !== S.pc[f]) inhOut.push(r); }
     else if (to === 4) {
       const a = { to: 4, by: tag, fr: b, bo: s + 1, pa: 1, ci: cell.id, e: !!me[b] }; rc.adv.push(a);
       if (noRun) a.void = true; else { rc.scored = true; addRun(S, t); getBat(S, r.t, r.s).R++; a.er = rc.er = chargeRun(S, f, r, effRun); sc.push(a); }
     } else { if (to !== b) rc.adv.push({ to, by: tag, fr: b, bo: s + 1, pa: 1, ci: cell.id, e: !!me[b] }); S.bases[to] = r; }
-    const m = moveText(b, to); if (m) parts.push(m + (me[b] ? '(실책)' : ''));
+    const m = to === 'X' && oi[b] ? (b + '루 주자 ' + BASE[oi[b].ob] + ' ' + OT_KO[oi[b].ot]) : moveText(b, to); if (m) parts.push(m + (me[b] ? '(실책)' : ''));
   };
   const doBatter = () => {
     const to = ev.bTo;
@@ -217,6 +277,7 @@ function applyPA(S, ev, game, idx) {
 
 function applyRun(S, ev, game, idx) {
   const t = S.half, f = 1 - t, d = RBY[ev.code], mv = ev.mv || {}, P = curP(S, f), nt = runNotation(ev.code, ev.fld);
+  const oi = outInfo(S, ev);
   const old = S.bases.slice(); S.bases = [null, null, null, null];
   const parts = [], eff0 = S.outs + S.xo, bo = S.next[t] + 1, mo = ev.mo || {};
   const moN = [1, 2, 3].filter(b => mo[b] && old[b] && (mv[b] != null ? mv[b] : b) !== 'X').length;
@@ -231,7 +292,7 @@ function applyRun(S, ev, game, idx) {
     if (mo[b] && to !== 'X') { r.aided = true; if (ev.code !== 'RE') S.errs[f]++; }
     const base = { by: nt, code: ev.code, fr: b, bo, fld: ev.fld || '', trail: !lead, pi: S.pseq.length };
     if (to !== b) lead = false;
-    if (to === 'X') { S.outs++; rc.outNo = S.outs; rc.adv.push(Object.assign(base, { to: 'X', on: S.outs })); P.outs++; if (ev.code === 'CS') getBat(S, r.t, r.s).CS++; }
+    if (to === 'X') { S.outs++; rc.outNo = S.outs; rc.adv.push(Object.assign(base, { to: 'X', on: S.outs, ot: (oi[b] || {}).ot, ob: (oi[b] || {}).ob, tx: (oi[b] || {}).tx || '' })); P.outs++; if (ev.code === 'CS') getBat(S, r.t, r.s).CS++; }
     else if (to === 4) { const a = Object.assign(base, { to: 4 }); rc.adv.push(a); rc.scored = true; addRun(S, t); getBat(S, r.t, r.s).R++; a.er = rc.er = chargeRun(S, f, r, effRun); if (ev.code === 'SB') getBat(S, r.t, r.s).SB++; }
     else { if (to !== b) { rc.adv.push(Object.assign(base, { to })); if (ev.code === 'SB') getBat(S, r.t, r.s).SB++; } S.bases[to] = r; }
     const m = moveText(b, to); if (m) parts.push(m);
@@ -346,18 +407,21 @@ function validate(S, ev, game) {
     if (ev.code === 'FC' && !runners.length) W.push('주자가 없는 야수선택입니다. 실책(E)이나 안타가 아닌지 확인하세요.');
     if (ev.code === 'IFF' && !(S.bases[1] && S.bases[2] && S.outs < 2)) W.push('인필드 플라이는 무사·1사에 1·2루 또는 만루일 때만 선언됩니다.');
     if ((d.fld === 'one' || (d.fld === 'seq' && ev.code !== 'KO')) && !ev.fld && ev.code !== 'FC') W.push('수비 번호가 비어 있습니다(예: ' + d.ex + ').');
+    const ov = ev.ot || {}, oiv = outInfo(S, ev);
+    [1, 2, 3].forEach(b => { if (ov[b] === 'F' && !forced[b] && mv[b] === 'X') W.push(b + '루 주자는 포스 상태가 아니어서 태그 아웃으로 기록합니다.'); });
+    if (oiv.reverse) I.push('1루를 먼저 밟아 타자를 잡았으므로 앞 주자의 포스가 풀려 태그 아웃입니다(역포스 병살).');
     if (after === 3 && runsOn > 0) {
-      const forceOut = [1, 2, 3].some(b => forced[b] && mv[b] === 'X');
+      const forceOut = [1, 2, 3].some(b => oiv[b] && oiv[b].ot === 'F');
       const fly = FLY_FIRST.includes(ev.code);
       if ((ev.bTo === 'X' && !fly) || forceOut || (fly && S.outs === 2)) { autoNoRun = true; I.push('3번째 아웃이 타자(포구 포함) 또는 포스아웃이라 이 플레이의 득점은 인정되지 않습니다(자동 처리).'); }
       else W.push('3아웃 플레이 중 득점: 아웃보다 먼저 홈을 밟았을 때만 인정됩니다. 아래에서 인정 여부를 고르세요.');
     }
     if (ev.rbi > runsOn) E.push('타점(' + ev.rbi + ')이 득점(' + runsOn + ')보다 많습니다.');
-    if (ev.rbi && ev.code === 'DP') W.push('병살타에는 타점을 주지 않습니다.');
+    if (ev.rbi && (oiv.forceDP || oiv.reverse)) W.push('포스 병살타(역포스 포함)에는 타점을 주지 않습니다.');
     const mo = ev.mo || {}, me = ev.me || {};
     [1, 2, 3].forEach(b => { if (mo[b] && mv[b] === 'X') E.push(b + '루 주자는 아웃인데 "실책 없으면 아웃"이 켜져 있습니다.'); });
     if (mo[0] && ev.bTo === 'X') E.push('타자가 아웃인데 "실책 없으면 아웃"이 켜져 있습니다.');
-    const forceOut = [1, 2, 3].some(b => S.bases[b] && forced[b] && mv[b] === 'X');
+    const forceOut = [1, 2, 3].some(b => oiv[b] && oiv[b].ot === 'F');
     const moN = [0, 1, 2, 3].filter(b => mo[b]).length + (XOUT.includes(ev.code) ? 1 : 0);
     if (mo[0] && forceOut && ev.bTo !== 'X') I.push('1루 송구 실책으로 포스 병살이 무산된 플레이: 타점은 주지 않습니다(규칙 9.04(b)(2)).');
     if (ev.code === 'E' && runsOn) {
@@ -409,16 +473,17 @@ function runDefaults(S, code) {
   return { mv };
 }
 /* 타점(규칙 9.04)
-   - 포스 병살·역포스 병살 타구: 타점 없음 (b)(1)
+   - 포스 병살·역포스 병살 타구: 타점 없음 (b)(1). 뜬공 병살(귀루 실패)·태그 병살 중 득점은 타점 인정
    - 1루 송구 실책으로 포스 병살이 무산(타자 '실책 없으면 아웃' + 포스 주자 아웃): 타점 없음 (b)(2)
    - 실책이 끼어도 2아웃 전이고 3루 주자가 실책 없이도 들어왔을 플레이면 타점 (a)(3)
      → 실책 출루(E)에서 2아웃 전 3루 주자가 실책 도움 없이 홈인하면 1타점을 기본으로 제안
    - 2아웃에서 실책으로 3번째 아웃을 못 잡은 플레이의 득점: 타점 없음
    - 실책으로 진루해 들어온 주자, 낫아웃 출루(폭투·포일·실책) 중 득점: 타점 없음 */
 function autoRBI(S, ev) {
-  const d = BY[ev.code]; if (!d || ['DP', 'TP', 'KE', 'KWP', 'KPB'].includes(ev.code)) return 0;
-  const mv = ev.mv || {}, me = ev.me || {}, mo = ev.mo || {}, forced = forcedBases(S.bases);
-  const forceOut = [1, 2, 3].some(b => S.bases[b] && forced[b] && mv[b] === 'X');
+  const d = BY[ev.code]; if (!d || ['KE', 'KWP', 'KPB'].includes(ev.code)) return 0;
+  const mv = ev.mv || {}, me = ev.me || {}, mo = ev.mo || {}, oi = outInfo(S, ev);
+  if (oi.forceDP || oi.reverse) return 0; // 포스·역포스 병살타 (9.04(b)(1))
+  const forceOut = [1, 2, 3].some(b => oi[b] && oi[b].ot === 'F');
   const anyMo = [0, 1, 2, 3].some(b => mo[b]);
   if (mo[0] && forceOut && ev.bTo !== 'X') return 0;
   if (S.outs >= 2 && (anyMo || ev.code === 'E')) return 0;
@@ -435,6 +500,6 @@ function nextCell(S) {
   return { t, s, col, newCol: col !== S.col[t] || !S.halfPA };
 }
 
-const api = { POS, CODES, BY, RUNS, RBY, BASE, notation, runNotation, tracked, halfLabel, replay, validate, defaults, runDefaults, autoRBI, nextCell, cur, pLabel, total, curP };
+const api = { outInfo, POS, CODES, BY, RUNS, RBY, BASE, notation, runNotation, tracked, halfLabel, replay, validate, defaults, runDefaults, autoRBI, nextCell, cur, pLabel, total, curP };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BS = api;
 })(typeof window !== 'undefined' ? window : globalThis);

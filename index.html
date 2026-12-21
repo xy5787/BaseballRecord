@@ -284,7 +284,7 @@ td.l,th.l{text-align:left}
   <p class="small">버튼마다 기호와 이름이 함께 적혀 있고, 여기 표가 기록 매뉴얼 역할을 합니다. 팀 매뉴얼과 기호가 다르면 engine.js의 표만 바꾸면 됩니다.</p>
   <div class="row" style="margin:8px 0"><span class="small">기록지 표기</span><div id="glNote"></div></div>
   <h3>KBO 공식 기록지 칸 읽는 법</h3>
-  <p class="small">칸 왼쪽 좁은 줄은 볼카운트(○ 루킹 스트라이크 · ⊖ 헛스윙 · △ 파울 · ＼ 볼 · θ 타격), 다이아몬드 둘레의 네 구역은 a(홈→1루, 오른쪽 아래) · b(1→2루, 오른쪽 위) · c(2→3루, 왼쪽 위) · d(3루→홈, 왼쪽 아래)입니다. 주자가 다음 타자 덕분에 나아가면 그 타자의 타순을 한자로 적고, 타점이 된 득점은 동그라미를 씌웁니다. 가운데에는 아웃 순서(Ⅰ Ⅱ Ⅲ), 득점(⊘ 자책 · ○ 비자책), 잔루(ℓ)가 들어갑니다. 이닝이 끝나면 다음 타자 칸에 //, 투수가 바뀌면 칸 위에 물결선을 긋습니다.</p>
+  <p class="small">칸 왼쪽 좁은 줄은 볼카운트(○ 루킹 스트라이크 · ⊖ 헛스윙 · △ 파울 · ＼ 볼 · θ 타격), 다이아몬드 둘레의 네 구역은 a(홈→1루, 오른쪽 아래) · b(1→2루, 오른쪽 위) · c(2→3루, 왼쪽 위) · d(3루→홈, 왼쪽 아래)입니다. 주자가 다음 타자 덕분에 나아가면 그 타자의 타순을 한자로 적고, 타점이 된 득점은 동그라미를 씌웁니다. 가운데에는 아웃 순서(Ⅰ Ⅱ Ⅲ), 득점(⊘ 자책 · ○ 비자책), 잔루(ℓ)가 들어갑니다. 이닝이 끝나면 다음 타자 칸에 //, 투수가 바뀌면 칸 위에 물결선을 긋습니다. 아웃은 포스·태그를 주자 상황으로 자동 판별합니다(뒤 베이스가 모두 찬 주자만 포스). 혼자 베이스를 밟은 포스는 A(1루)·B(2루)·C(3루)·H(홈), 태그 아웃은 T, 병살은 관련 칸 오른쪽에 ))를 붙입니다.</p>
   <div id="kboEx"></div>
   <h3>수비 번호</h3>
   <div class="posg" id="posg"></div>
@@ -481,6 +481,13 @@ body.editing .strip{background:var(--warn)}
 .emenu .btn{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:2px;min-height:56px;padding:8px 12px;height:auto}
 .emenu .btn span{font-size:13px;font-weight:400;opacity:.85;white-space:normal}
 #log .ed+.ed{margin-left:4px}
+
+.rr .ox{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:2px 0 4px;font-size:13px;color:var(--mute)}
+.rr .ox em{font-style:normal;font-weight:400}
+.rr .ox button{min-height:34px;padding:2px 10px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:13px}
+.rr .ox button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.rr .ox button:disabled{opacity:.35}
+.rr .ox .otx{color:var(--ink);margin-left:4px}
 .lnk{border:0;background:none;padding:6px 0;min-height:36px;font-weight:700;color:var(--field);text-decoration:underline;text-underline-offset:3px;text-align:left}
 .xpbox .spchart{border:0;padding:0}.xpbox .splg{font-size:15px}
 </style>
@@ -602,7 +609,7 @@ body.editing .strip{background:var(--warn)}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script>window.APP_VERSION = 'v24';</script>
+<script>window.APP_VERSION = 'v25';</script>
 <script src="firebase-config.js"></script>
 <script src="engine.js"></script>
 <script src="app.js"></script>
