@@ -1222,11 +1222,19 @@ function seqColor(t) {
   const dk = isDark(), i = Math.round(t * (SEQ.length - 1));
   return dk ? [SEQ[SEQ.length - 1 - i], i < 7 ? '#fff' : '#121a15'] : [SEQ[i], i >= 7 ? '#fff' : '#121a15'];
 }
+const RUN_RED = ['#f9c9c4', '#f4a9a2', '#ee8981', '#e5675e', '#d84a42', '#c43a33', '#a92e28', '#8c241f', '#701b17'];
+const RUN_BLUE = ['#b6d5f8', '#9dc8f7', '#84b9f3', '#519ced', '#2b7fdc', '#1b64be', '#1757ac', '#0f4a96', '#0e3d7e'];
+// 이닝별 득실: 화면 모드와 상관없이 진할수록 많음, 0점은 무채색
+function runColor(ramp, v, max) {
+  if (!v) return [isDark() ? '#383838' : '#efefef', isDark() ? '#e8ece9' : '#121a15'];
+  const i = Math.max(0, Math.min(ramp.length - 1, Math.round(v / (max || 1) * (ramp.length - 1))));
+  return [ramp[i], i >= 4 ? '#fff' : '#121a15'];
+}
 function divColor(v, max) {
   const dk = isDark(), k = !v ? 0 : Math.max(1, Math.min(3, Math.ceil(Math.abs(v) / (max || 1) * 3)));
   const blue = dk ? ['#383838', '#1f4f86', '#2a6fbf', '#338ced'] : ['#efefef', '#b6d5f8', '#6aabf1', '#1b64be'];
   const red = dk ? ['#383838', '#6e2a2a', '#a83a3a', '#e5534b'] : ['#efefef', '#f6c4c0', '#eb7f78', '#c93636'];
-  return [(v > 0 ? blue : red)[k], k >= 3 || (dk && k >= 1) ? '#fff' : '#121a15'];
+  return [(v > 0 ? red : blue)[k], k >= 3 || (dk && k >= 1) ? '#fff' : '#121a15'];
 }
 const hmCell = (bg, fg, inner, tip, extra) => '<td class="hc" style="background:' + bg + ';color:' + fg + '"' + (tip ? ' data-tip="' + esc(tip) + '" title="' + esc(tip) + '"' : '') + (extra || '') + '>' + inner + '</td>';
 const selBox = (cls, opts, cur, all) => '<select class="' + cls + ' sel" aria-label="선수">' + (all ? '<option value="">' + esc(all) + '</option>' : '') + opts.map(n => '<option' + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select>';
@@ -1472,7 +1480,7 @@ function renderInn(list, boxId) {
   const N = Math.max(1, ...rows.map(r => r.n));
   const v = (r, i) => { const a = r.rf(i), b = r.ra(i); if (st.m === 'rf') return a; if (st.m === 'ra') return b; return a == null && b == null ? null : (a || 0) - (b || 0); };
   const all = rows.flatMap(r => Array.from({ length: N }, (_, i) => v(r, i + 1))).filter(x => x != null), mx = Math.max(1, ...all.map(Math.abs));
-  const col = x => st.m === 'net' ? divColor(x, mx) : seqColor(x / mx);
+  const col = x => st.m === 'net' ? divColor(x, mx) : runColor(st.m === 'rf' ? RUN_RED : RUN_BLUE, x, mx);
   const txt = (r, i) => { const a = r.rf(i), b = r.ra(i); if (a == null && b == null) return ''; return st.m === 'rf' ? (a == null ? '' : a) : st.m === 'ra' ? (b == null ? '' : b) : (a == null ? '-' : a) + ':' + (b == null ? '-' : b); };
   let t = '<table class="hm inn"><thead><tr><th class="l">경기</th>' + Array.from({ length: N }, (_, i) => '<th>' + (i + 1) + '회</th>').join('') + '<th>합</th></tr></thead><tbody>';
   rows.forEach(r => {
@@ -1495,7 +1503,7 @@ function renderInn(list, boxId) {
   if (best && best[0].f) ins.push('득점이 가장 많은 이닝: ' + best[1] + '회 (경기당 ' + (best[0].f / best[0].n).toFixed(1) + '점)');
   if (worst && worst[0].a) ins.push('실점이 가장 많은 이닝: ' + worst[1] + '회 (경기당 ' + (worst[0].a / worst[0].n).toFixed(1) + '점)');
   const lg = st.m === 'net' ? '<span class="hlg"><i style="background:' + divColor(-mx, mx)[0] + '"></i>실점이 많음<i style="background:' + divColor(0, mx)[0] + '"></i>같음<i style="background:' + divColor(mx, mx)[0] + '"></i>득점이 많음</span>'
-    : '<span class="hlg">0점<i style="background:' + seqColor(0)[0] + '"></i><i style="background:' + seqColor(0.5)[0] + '"></i><i style="background:' + seqColor(1)[0] + '"></i>' + mx + '점</span>';
+    : (R => '<span class="hlg">0점<i style="background:' + runColor(R, 0, mx)[0] + '"></i><i style="background:' + R[0] + '"></i><i style="background:' + R[4] + '"></i><i style="background:' + R[8] + '"></i>' + mx + '점</span>')(st.m === 'rf' ? RUN_RED : RUN_BLUE);
   box.innerHTML = '<div class="row" style="margin-bottom:8px">' + tgl('in-m', [['net', '득실 비교'], ['rf', '득점'], ['ra', '실점']], st.m) + lg + '</div>' +
     (ins.length ? '<p class="ins">' + ins.map(esc).join(' · ') + '</p>' : '') +
     '<div class="scroll">' + t + '</div><p class="small">' + (st.m === 'net' ? '칸 숫자는 득점:실점이고, 색은 그 이닝의 득실 차입니다. ' : '') + '빈칸은 치르지 않은 이닝입니다. 칸을 누르면 자세한 내용이 보입니다.</p>';
