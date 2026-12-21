@@ -7,6 +7,7 @@ const LS = 'bsk-games-v1';
 /* ---------- 저장소: 팀 공유 db + 이 기기 사본 ---------- */
 let db = null, dl = null, games = {}, G = null, S = null, view = 'rec', sheetT = 0;
 let redo = [], overrideSlot = null, draft = null, inflight = false;
+let ed = null; // 편집 지점: { cur: 끼워 넣을 위치, fix: 고치는 기록의 위치 | null }
 const pending = new Set();
 
 function lsAll() { try { return JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch (e) { return {}; } }
@@ -146,6 +147,7 @@ const runnerName = b => { const r = S.bases[b]; return r ? BS.pLabel(P(r.t, r.s)
 
 /* ---------- 화면 전환 ---------- */
 function show(v) {
+  if (ed && v !== 'rec' && v !== 'log') endEdit(true);
   view = v;
   document.querySelectorAll('.view').forEach(e => e.classList.toggle('on', e.id === 'v-' + v));
   document.querySelectorAll('#nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === (v === 'player' ? 'stats' : v)));
@@ -161,7 +163,8 @@ function autoTab() { return S.half === US() ? 'off' : 'def'; }
 function renderAll() {
   if (G) {
     try { localStorage.setItem('bsk-last', G.id); } catch (e) { }
-    S = BS.replay(G);
+    if (ed && ed.gid !== G.id) ed = null;
+    S = BS.replay(ed ? Object.assign({}, G, { events: G.events.slice(0, ed.cur) }) : G);
     const k = halfKey();
     if (lastHalfKey && k !== lastHalfKey && G.events.length) { tab = null; announce(); }
     lastHalfKey = k;
@@ -246,17 +249,19 @@ function renderRec() {
     grp('삼진 · 낫아웃', 'so', ['K', 'KL', 'KO', 'KWP', 'KPB', 'KE']) +
     grp('아웃', 'out', ['GO', 'FO', 'LO', 'FF', 'IFF', 'SH', 'SF', 'DP', 'TP']) +
     '<div class="grp"><h3>주자 플레이 (타석 도중)' + (runs ? '' : ' · 주자 없음') + '</h3><div class="pad out">' + BS.RUNS.map(d => '<button data-r="' + d.c + '"' + (!runs || S.over ? ' disabled' : '') + '><b>' + esc(isKBO() ? KBO_RUN[d.c][0] : d.sym) + '</b><span>' + esc(d.ko) + '</span></button>').join('') + '</div></div>';
-  const last = G.events[G.events.length - 1];
-  $('bUndo').disabled = !last; $('bUndo').textContent = last ? '되돌리기 · ' + evName(last) : '되돌리기';
-  $('bRedo').hidden = !redo.length;
+  const last = ed ? G.events[ed.cur - 1] : G.events[G.events.length - 1];
+  $('bUndo').disabled = !last; $('bUndo').textContent = last ? (ed ? '편집 지점 앞 기록 지우기 · ' : '되돌리기 · ') + evName(last) : '되돌리기';
+  $('bRedo').hidden = !redo.length || !!ed;
   ['bBatter', 'bSub', 'bPc', 'bEnd'].forEach(id => $(id).hidden = S.over);
+  if (ed) $('bEnd').hidden = true;
+  renderEditBar();
   if (S.over) $('switchNote').textContent = '';
   $('endBannerX') && ($('endBannerX').innerHTML = '');
   const lk = lockedByOther(G) && !S.over;
   $('lockNote').hidden = !lk;
   if (lk) $('lockNote').textContent = (G.lock.who || '다른 기기') + '에서 기록 중 · 실시간으로 보는 중 (마지막 기록 ' + agoText(G.lock.at) + '). 버튼을 누르면 넘겨받을지 묻습니다.';
   if (S.over) {
-    $('pads').innerHTML = '<div class="grp"><h3>경기 종료' + (G.meta.endReason ? '' : '') + '</h3><p class="small">위 탭에서 공격 시트와 수비 시트를 오가며 볼 수 있습니다. 기록을 고치려면 되돌리기로 경기를 다시 열면 됩니다.</p><div class="exp"><button class="btn pri" id="ovX">이미지 · 엑셀로 저장</button><button class="btn" id="ovBox">박스스코어 보기</button></div></div>';
+    $('pads').innerHTML = '<div class="grp"><h3>경기 종료' + (G.meta.endReason ? '' : '') + '</h3><p class="small">위 탭에서 공격 시트와 수비 시트를 오가며 볼 수 있습니다. 기록 칸(또는 로그의 편집)을 누르면 그 타석을 고치거나 앞뒤에 빠진 기록을 끼워 넣을 수 있습니다.</p><div class="exp"><button class="btn pri" id="ovX">이미지 · 엑셀로 저장</button><button class="btn" id="ovBox">박스스코어 보기</button></div></div>';
     $('ovX').onclick = () => openExport(false); $('ovBox').onclick = () => show('box');
   }
 }
@@ -418,10 +423,12 @@ $('bUndo').onclick = () => guard(G, undo);
 $('toastU').onclick = () => guard(G, undo);
 $('bRedo').onclick = () => guard(G, () => { const ev = redo.pop(); if (ev) { G.events.push(ev); save(G); renderAll(); toast('다시 적용: ' + evName(ev)); } });
 function undo() {
+  if (ed) { if (!ed.cur) return; const ev = G.events.splice(ed.cur - 1, 1)[0]; ed.cur--; if (ed.fix != null) ed.fix--; save(G); lastHalfKey = ''; renderAll(); lastHalfKey = halfKey(); toast('지움: ' + evName(ev)); return; }
   if (!G || !G.events.length) return;
   const ev = G.events.pop(); redo.push(ev); save(G); lastHalfKey = ''; renderAll(); lastHalfKey = halfKey(); toast('되돌림: ' + evName(ev));
 }
 function commit(ev, quiet) {
+  if (ed) { commitEdit(ev, quiet); return; }
   G.events.push(ev); redo = [];
   if (ev.t === 'pa') overrideSlot = null;
   save(G); closeSheet(); renderAll();
@@ -434,14 +441,15 @@ function startPA(code) {
   const d = BS.BY[code], def = BS.defaults(S, code);
   draft = { t: 'pa', code, fld: d.dflt || '', mv: def.mv, me: {}, bTo: def.bTo, rbiAuto: true, rbi: 0, noRun: false, memo: '' };
   if (overrideSlot != null) draft.slot = overrideSlot;
+  if (ed && ed.fix != null && G.events[ed.fix].t === 'pa') draft.memo = G.events[ed.fix].memo || '';
   const ev = buildEv(), v = BS.validate(S, ev, G);
   const needF = d.fld === 'one' || d.fld === 'dir' || (d.fld === 'seq' && code !== 'KO' && code !== 'FC');
   const hasR = [1, 2, 3].some(b => S.bases[b]);
-  if (G.meta.quick && !hasR && !needF && !v.E.length && !v.W.length) { commit(ev); return; }
+  if (G.meta.quick && !hasR && !needF && !v.E.length && !v.W.length && !(ed && ed.fix != null)) { commit(ev); return; }
   openDraft();
 }
 function startRun(code) {
-  draft = { t: 'run', code, fld: '', mv: BS.runDefaults(S, code).mv, memo: '' };
+  draft = { t: 'run', code, fld: '', mv: BS.runDefaults(S, code).mv, memo: ed && ed.fix != null && G.events[ed.fix].t === 'run' ? G.events[ed.fix].memo || '' : '' };
   openDraft();
 }
 function buildEv() {
@@ -551,13 +559,156 @@ $('goDemo').onclick = () => makeDemo();
 /* 기록 칸 눌러서 메모 */
 $('liveSheet').addEventListener('click', e => {
   const td = e.target.closest('[data-cell]'); if (!td) return;
-  guard(G, () => cellMemo(td));
+  guard(G, () => editMenu(S.cells[+td.dataset.cell].ev));
 });
 function cellMemo(td) {
   const x = S.cells[+td.dataset.cell], d = BS.BY[x.code];
   openSheet(x.text + ' · ' + d.ko, (x.s + 1) + '번 ' + slotName(x.t, x.s) + ' · ' + x.inn + '회' + (x.seq ? ' · 투구 ' + seqShow(x.seq) : ''),
     '<p>' + esc(d.desc) + '</p><div class="sec"><b>메모</b><textarea id="cM">' + esc(G.events[x.ev].memo || '') + '</textarea></div><div class="foot"><button class="btn" data-close>닫기</button><button class="btn pri" id="cOk">메모 저장</button></div>');
   $('cOk').onclick = () => { G.events[x.ev].memo = $('cM').value.trim(); if (!G.events[x.ev].memo) delete G.events[x.ev].memo; save(G); closeSheet(); renderAll(); };
+}
+
+
+/* ---------- 편집 지점: 지난 기록 고치기 · 끼워 넣기 · 지우기 ----------
+   기록은 이벤트 목록이라, 중간 위치에 넣거나 바꾸면 뒤의 기록은 자동으로 다시 계산됩니다. */
+const evLabel = i => {
+  const ev = G.events[i]; if (!ev) return '';
+  const S0 = BS.replay(Object.assign({}, G, { events: G.events.slice(0, i) }));
+  const t = S0.half, s = ev.t === 'pa' && ev.slot != null ? ev.slot : S0.next[t];
+  const nm = (BS.cur(S0, t, s) || {}).name || '';
+  return BS.halfLabel(S0.inning, t) + ' · ' + (/^\d+번$/.test(nm) ? nm + ' 타자' : (s + 1) + '번 ' + nm) + (ev.t === 'pa' ? ' 타석 ' : ' 타석 중 ') + evName(ev);
+};
+// 이 타석의 투구·주자 플레이가 시작된 위치
+function paStart(i) { let j = i; while (j > 0 && ['p', 'run'].includes(G.events[j - 1].t)) j--; return j; }
+function editMenu(i) {
+  const ev = G.events[i]; if (!ev) return;
+  const isPA = ev.t === 'pa', canFix = isPA || ev.t === 'run';
+  openSheet('이 기록 편집', evLabel(i) + (ev.memo ? ' · 메모: ' + ev.memo : ''),
+    '<div class="emenu">' +
+    (canFix ? '<button class="btn pri" data-em="fix"><b>결과 고치기</b><span>이 ' + (isPA ? '타석' : '플레이') + ' 직전 상황으로 가서 결과 버튼을 다시 누릅니다. 뒤의 기록은 그대로 두고 다시 계산합니다.</span></button>' : '') +
+    '<button class="btn" data-em="before"><b>' + (isPA ? '이 타석 앞에 끼워 넣기' : '이 기록 앞에 끼워 넣기') + '</b><span>빠뜨린 타석·도루·교체 등을 이 앞에 추가합니다.</span></button>' +
+    '<button class="btn" data-em="after"><b>' + (isPA ? '이 타석 뒤에 끼워 넣기' : '이 기록 뒤에 끼워 넣기') + '</b><span>이 다음에 있었던 일을 추가합니다.</span></button>' +
+    '<button class="btn red" data-em="del"><b>' + (isPA ? '이 타석 지우기' : '이 기록 지우기') + '</b><span>' + (isPA ? '이 타석의 투구까지 함께 지웁니다. 같은 타석의 도루·폭투는 남깁니다.' : '이 기록 하나만 지웁니다.') + '</span></button>' +
+    '<button class="btn" data-em="memo"><b>메모</b><span>' + (ev.memo ? esc(ev.memo) : '이 기록에 메모 남기기') + '</span></button></div>' +
+    '<div class="foot"><button class="btn" data-close>닫기</button><span></span></div>');
+  $('shB').querySelector('.emenu').onclick = e => {
+    const b = e.target.closest('[data-em]'); if (!b) return;
+    const k = b.dataset.em;
+    if (k === 'fix') startEdit(isPA ? i : i, i);
+    else if (k === 'before') startEdit(isPA ? paStart(i) : i, null);
+    else if (k === 'after') startEdit(i + 1, null);
+    else if (k === 'del') confirmDel(i);
+    else if (k === 'memo') evMemo(i);
+  };
+}
+function evMemo(i) {
+  const ev = G.events[i], key = ev.t === 'memo' ? 'text' : 'memo';
+  openSheet('메모 · ' + evName(ev), evLabel(i), '<textarea id="eM">' + esc(ev[key] || '') + '</textarea><div class="foot"><button class="btn" data-close>닫기</button><button class="btn pri" id="eMok">저장</button></div>');
+  $('eMok').onclick = () => { const v = $('eM').value.trim(); if (v) ev[key] = v; else if (key === 'memo') delete ev.memo; save(G); closeSheet(); renderAll(); };
+}
+function confirmDel(i) {
+  const ev = G.events[i], isPA = ev.t === 'pa';
+  const idx = isPA ? G.events.map((e, j) => j).filter(j => j >= paStart(i) && j <= i && (G.events[j].t === 'p' || j === i)) : [i];
+  openSheet('지울까요?', evLabel(i), '<p>' + (isPA ? '타석 결과와 그 타석의 투구 ' + (idx.length - 1) + '개를 지웁니다.' : '이 기록을 지웁니다.') + ' 뒤의 기록은 자동으로 다시 계산되고, 타순도 한 칸씩 당겨집니다. 지운 뒤 맞지 않는 기록이 생기면 바로 알려 드립니다.</p>' +
+    '<div class="foot"><button class="btn" data-close>취소</button><button class="btn red" id="delOk">지우기</button></div>');
+  $('delOk').onclick = () => {
+    const keep = G.events.filter((e, j) => !idx.includes(j)); G.events.length = 0; keep.forEach(e => G.events.push(e));
+    redo = []; ed = null; overrideSlot = null; save(G); closeSheet(); lastHalfKey = ''; renderAll(); lastHalfKey = halfKey();
+    afterEdit('지웠습니다');
+  };
+}
+function startEdit(cur, fix) {
+  closeSheet();
+  ed = { gid: G.id, cur, fix };
+  overrideSlot = null;
+  if (fix != null && G.events[fix].t === 'pa' && G.events[fix].slot != null) overrideSlot = G.events[fix].slot;
+  tab = null; lastHalfKey = '';
+  if (view !== 'rec') show('rec'); else renderAll();
+  lastHalfKey = halfKey();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function commitEdit(ev, quiet) {
+  redo = [];
+  if (ev.t === 'end') { toast('편집 중에는 경기 종료를 기록할 수 없습니다'); return; }
+  if (ed.fix != null && ev.t === G.events[ed.fix].t) {
+    const old = G.events[ed.fix];
+    if (!ev.memo && old.memo) ev.memo = old.memo;
+    G.events[ed.fix] = ev;
+    ed = null; overrideSlot = null; save(G); closeSheet(); lastHalfKey = ''; renderAll(); lastHalfKey = halfKey();
+    afterEdit('고쳤습니다: ' + evName(old) + ' → ' + evName(ev));
+    return;
+  }
+  G.events.splice(ed.cur, 0, ev); ed.cur++; if (ed.fix != null) ed.fix++;
+  if (ev.t === 'pa') overrideSlot = null;
+  save(G); closeSheet(); renderAll();
+  if (!quiet) toast('끼워 넣음: ' + evName(ev));
+}
+function endEdit(quiet) {
+  if (!ed) return;
+  const wasFix = ed.fix != null; ed = null; overrideSlot = null; lastHalfKey = '';
+  if (G) { renderAll(); lastHalfKey = halfKey(); }
+  if (!quiet) afterEdit(wasFix ? '고치기를 취소했습니다' : '편집을 마쳤습니다');
+}
+// 편집 뒤 전체 기록을 다시 검사해 맞지 않는 곳을 알려 줌
+function checkAll(g) {
+  const bad = [];
+  g.events.forEach((ev, i) => {
+    if (ev.t !== 'pa' && ev.t !== 'run') return;
+    const S0 = BS.replay(Object.assign({}, g, { events: g.events.slice(0, i) }));
+    if (S0.over) return;
+    const v = BS.validate(S0, ev, g);
+    if (v.E.length) bad.push({ i, where: BS.halfLabel(S0.inning, S0.half) + ' ' + ((ev.slot != null ? ev.slot : S0.next[S0.half]) + 1) + '번 · ' + evName(ev), err: v.E[0] });
+  });
+  return bad;
+}
+/* 뒤 기록 자동 맞추기: 빈 베이스의 진루 기록은 버리고, 새로 생긴 주자는 기본 진루(볼넷 밀어내기 등)로 채움.
+   그래도 안 맞으면 그 기록의 기본 진루로 다시 시도. 둘 다 안 되면 사람이 고치도록 남김 */
+function autoRepair(g) {
+  let fixed = 0;
+  for (let i = 0; i < g.events.length; i++) {
+    const ev = g.events[i]; if (ev.t !== 'pa' && ev.t !== 'run') continue;
+    const S0 = BS.replay(Object.assign({}, g, { events: g.events.slice(0, i) })); if (S0.over) continue;
+    if (!BS.validate(S0, ev, g).E.length) continue;
+    const d = ev.t === 'pa' ? BS.defaults(S0, ev.code) : BS.runDefaults(S0, ev.code), old = ev.mv || {};
+    const keep = {}; [1, 2, 3].forEach(b => { if (S0.bases[b]) keep[b] = old[b] != null ? old[b] : d.mv[b]; });
+    const tries = [keep, Object.assign({}, d.mv)];
+    for (const mv of tries) {
+      const c = Object.assign({}, ev, { mv });
+      if (c.me) { const me = {}; Object.keys(c.me).forEach(k => { if (k === '0' || S0.bases[k]) me[k] = 1; }); c.me = me; }
+      if (c.t === 'pa') { const v0 = BS.validate(S0, Object.assign({}, c, { rbi: 0 }), g); if (v0.autoNoRun) c.noRun = true; else delete c.noRun; c.rbi = c.noRun ? 0 : BS.autoRBI(S0, c); }
+      if (!BS.validate(S0, c, g).E.length) { g.events[i] = c; fixed++; break; }
+    }
+  }
+  return fixed;
+}
+function afterEdit(msg) {
+  const bad = checkAll(G);
+  if (!bad.length) { toast(msg + ' · 뒤의 기록도 모두 맞습니다'); return; }
+  openSheet('고친 뒤 맞지 않는 기록 ' + bad.length + '개', msg + '. 앞 기록이 바뀌어 아래 기록이 지금 상황과 맞지 않습니다(예: 주자가 없는데 진루 기록). 하나씩 눌러 고치세요.',
+    '<div class="emenu">' + bad.slice(0, 12).map(b => '<button class="btn" data-bi="' + b.i + '"><b>' + esc(b.where) + '</b><span>' + esc(b.err) + '</span></button>').join('') + '</div>' +
+    '<div class="foot"><button class="btn" data-close>나중에</button><button class="btn pri" id="arOk">자동으로 맞추기</button></div><p class="small">자동으로 맞추기: 빈 베이스의 진루 기록은 지우고, 새로 생긴 주자는 기본 진루(볼넷 밀어내기 등)로 채웁니다. 타점도 다시 계산합니다. 그래도 안 맞는 기록만 남깁니다.</p>');
+  $('shB').querySelector('.emenu').onclick = e => { const b = e.target.closest('[data-bi]'); if (b) editMenu(+b.dataset.bi); };
+  $('arOk').onclick = () => { const n = autoRepair(G); save(G); closeSheet(); lastHalfKey = ''; renderAll(); lastHalfKey = halfKey(); const left = checkAll(G).length; if (left) afterEdit(n + '개를 자동으로 맞췄습니다'); else toast(n + '개를 자동으로 맞췄습니다 · 이제 모두 맞습니다'); };
+}
+function editBounds() { const out = [0]; G.events.forEach((e, i) => { if (e.t === 'pa') out.push(i + 1); }); return [...new Set(out)]; }
+function renderEditBar() {
+  const bar = $('editBar'); if (!bar) return;
+  bar.hidden = !ed;
+  document.body.classList.toggle('editing', !!ed);
+  if (!ed) return;
+  const after = G.events.slice(ed.fix != null ? ed.fix + 1 : ed.cur).filter(e => e.t === 'pa').length;
+  const sn = slotName(S.half, curSlot()), who = /^\d+번 타자$/.test(sn) ? sn : (curSlot() + 1) + '번 ' + sn;
+  if (ed.fix != null) {
+    const old = G.events[ed.fix];
+    bar.innerHTML = '<div><b>결과 고치는 중</b> · ' + esc(BS.halfLabel(S.inning, S.half) + ' ' + who) + ' · 원래 기록 <b>' + esc(evName(old)) + '</b><br><span class="small">' + (old.t === 'pa' ? '아래에서 새 결과 버튼을 누르면 바뀝니다. 빠진 투구가 있으면 먼저 넣으세요.' : '아래 주자 플레이 버튼으로 새로 기록하면 바뀝니다.') + ' 뒤 타석 ' + after + '개는 그대로 두고 다시 계산합니다.</span></div><div class="row"><button class="btn" id="edX">취소</button></div>';
+  } else {
+    const bs = editBounds(), prev = bs.filter(b => b < ed.cur).pop(), next = bs.find(b => b > ed.cur);
+    bar.innerHTML = '<div><b>편집 지점</b> · ' + esc(BS.halfLabel(S.inning, S.half) + ' ' + who + ' 차례 앞') + '<br><span class="small">여기서 누르는 기록은 이 자리에 끼워 넣어집니다. 뒤에 타석 ' + after + '개가 있고, 끝내면 함께 다시 계산합니다.</span></div>' +
+      '<div class="row"><button class="btn" id="edP"' + (prev == null ? ' disabled' : '') + '>◀ 앞 타석</button><button class="btn" id="edN"' + (next == null ? ' disabled' : '') + '>다음 타석 ▶</button><button class="btn pri" id="edX">편집 끝내기</button></div>';
+    if ($('edP')) $('edP').onclick = () => { ed.cur = prev; overrideSlot = null; lastHalfKey = ''; renderAll(); lastHalfKey = halfKey(); };
+    if ($('edN')) $('edN').onclick = () => { ed.cur = next; overrideSlot = null; lastHalfKey = ''; renderAll(); lastHalfKey = halfKey(); };
+  }
+  $('edX').onclick = () => endEdit();
 }
 
 /* ---------- 메모 · 교체 · 종료 ---------- */
@@ -862,6 +1013,8 @@ function openExport(ended) {
 /* ---------- 로그 ---------- */
 function renderLog() {
   if (!G) { $('log').innerHTML = '<li class="small">경기를 먼저 고르세요.</li>'; return; }
+  const S0 = S; if (ed) S = BS.replay(G);
+  try {
   let h = '', lastHalf = '';
   S.log.forEach(l => {
     if (l.kind === 'half') return;
@@ -870,11 +1023,13 @@ function renderLog() {
     if (isKBO() && l.kind === 'pa') { const c = S.cells.find(x => x.ev === l.i); if (c) sym = kboText(c); }
     else if (isKBO() && l.kind === 'run') { const ev = G.events[l.i]; if (ev) sym = runSym(ev.code) + (ev.fld ? dsh(ev.fld) : ''); }
     h += '<li><span class="s">' + esc(sym) + '</span><span>' + esc(l.text) + (l.outs != null ? ' <span class="small">(' + l.outs + '아웃)</span>' : '') +
-      (l.memo ? '<span class="mm">' + esc(l.memo) + '</span>' : '') + (l.i != null ? '<button class="ed" data-i="' + l.i + '">메모 ' + (l.memo ? '수정' : '추가') + '</button>' : '') + '</span></li>';
+      (l.memo ? '<span class="mm">' + esc(l.memo) + '</span>' : '') + (l.i != null ? '<button class="ed" data-i="' + l.i + '">메모 ' + (l.memo ? '수정' : '추가') + '</button><button class="ed" data-ei="' + l.i + '">편집</button>' : '') + '</span></li>';
   });
-  $('log').innerHTML = h || '<li class="small">아직 기록이 없습니다.</li>';
+  $('log').innerHTML = (ed ? '<li class="half">편집 중 · 기록 화면에서 편집 지점 앞까지의 상태를 보고 있습니다</li>' : '') + (h || '<li class="small">아직 기록이 없습니다.</li>');
+  } finally { S = S0; }
 }
 $('log').addEventListener('click', e => {
+  const be = e.target.closest('[data-ei]'); if (be) { guard(G, () => editMenu(+be.dataset.ei)); return; }
   const b = e.target.closest('[data-i]'); if (!b) return;
   guard(G, () => logMemo(b));
 });

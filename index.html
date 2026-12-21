@@ -203,6 +203,7 @@ td.l,th.l{text-align:left}
     </div>
     <div id="switchNote" role="status"></div>
     <div id="lockNote" class="banner" hidden></div>
+    <div id="editBar" class="editbar" hidden></div>
     <div class="recgrid">
       <div id="sheetCol">
         <div class="sheetbar"><div class="tg" id="sheetTab"></div><div id="noteBox"></div><span id="liveTag"></span></div>
@@ -297,6 +298,12 @@ td.l,th.l{text-align:left}
     <li>타석 결과가 나온 마지막 공은 S·B를 누르지 않고 결과 버튼(H, K, G.O 등)을 누릅니다. 아래 작은 칸에 타순과 결과가 들어갑니다.</li>
     <li>볼 3개에서 B를 누르면 볼넷, 스트라이크 2개에서 S를 누르면 삼진 종류 선택이 바로 뜹니다.</li>
     <li>집계: T는 결과구를 포함한 모든 투구. 결과구는 볼넷·사구면 B, 나머지는 S로 셉니다(고의4구는 투구 없음). 4사구 = 볼넷+고의4구+사구.</li>
+  </ul>
+  <h3>지난 기록 고치기</h3>
+  <ul class="rules">
+    <li>기록지의 칸이나 로그의 <b>편집</b>을 누르면: 결과 고치기 · 앞에 끼워 넣기 · 뒤에 끼워 넣기 · 지우기 · 메모.</li>
+    <li>편집 지점에서는 기록 화면이 그 시점 상황으로 돌아가고(주황색 띠), 누르는 기록이 그 자리에 들어갑니다. ◀ ▶로 타석 단위로 옮기고, <b>편집 끝내기</b>를 누르면 현재로 돌아옵니다.</li>
+    <li>뒤의 기록은 지워지지 않고 자동으로 다시 계산됩니다. 앞이 바뀌어 맞지 않게 된 기록은 목록으로 알려 주고, <b>자동으로 맞추기</b>로 밀어내기 진루 등을 다시 맞출 수 있습니다.</li>
   </ul>
   <h3>프로그램이 알아서 하는 것</h3>
   <ul class="rules">
@@ -459,6 +466,14 @@ table.kbo tfoot td{text-align:center;font-size:12px;padding:3px}
 .ksmp figure{margin:0;display:flex;gap:8px;align-items:flex-start}
 .ksmp .kcell.solo{width:100px;flex:none;border:1px solid var(--line);border-radius:4px;background:var(--card)}
 .ksmp figcaption{font-size:12.5px;color:var(--mute);line-height:1.4}
+
+.editbar{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--warnbg);border:2px solid var(--warn);color:var(--ink);display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.editbar .row{gap:6px}
+body.editing .strip{background:var(--warn)}
+.emenu{display:grid;gap:8px}
+.emenu .btn{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:2px;min-height:56px;padding:8px 12px;height:auto}
+.emenu .btn span{font-size:13px;font-weight:400;opacity:.85;white-space:normal}
+#log .ed+.ed{margin-left:4px}
 .lnk{border:0;background:none;padding:6px 0;min-height:36px;font-weight:700;color:var(--field);text-decoration:underline;text-underline-offset:3px;text-align:left}
 .xpbox .spchart{border:0;padding:0}.xpbox .splg{font-size:15px}
 </style>
@@ -580,7 +595,7 @@ table.kbo tfoot td{text-align:center;font-size:12px;padding:3px}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script>window.APP_VERSION = 'v22';</script>
+<script>window.APP_VERSION = 'v23';</script>
 <script src="firebase-config.js"></script>
 <script src="engine.js"></script>
 <script src="app.js"></script>
