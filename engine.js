@@ -135,7 +135,7 @@ function newState(game) {
     inning: 1, half: 0, outs: 0, bases: [null, null, null, null], next: [0, 0],
     runs: [[0], []], hits: [0, 0], errs: [0, 0], lob: [0, 0],
     cells: [], grid: {}, col: [1, 0], maxCol: [0, 0], colInn: [{}, {}], lastCell: [null, null],
-    slots: L, pit: game.teams.map(tm => [newP(tm.pitcher)]), pc: [0, 0],
+    slots: L, pit: game.teams.map((tm, i) => [newP(i !== (game.us || 0) && (!tm.pitcher || !tm.pitcher.name || tm.pitcher.name === '상대 투수') ? Object.assign({}, tm.pitcher, { name: '1번 투수' }) : tm.pitcher)]), pc: [0, 0], pcOff: [],
     bat: {}, batKeys: [], count: { b: 0, s: 0 }, log: [], over: false, halfPA: 0, suggest: null, evCount: 0,
     pseq: '', seg: [[], []], bb4: [0, 0], paN: {}, xo: 0, xoAt: {}, hz: 0, hEnd: {},
   };
@@ -332,6 +332,7 @@ function applyEvent(S, ev, game, idx) {
     }
     case 'pc': {
       const prev = curP(S, ev.team);
+      if (ev.team === S.half && !ev.ok) S.pcOff.push(idx);
       S.pit[ev.team].push(newP(ev)); S.pc[ev.team] = S.pit[ev.team].length - 1;
       if (ev.team === 1 - S.half) S.xoAt[S.pc[ev.team]] = S.xo;
       if (ev.team === 1 - S.half) { const g = curSeg(S); if (!g.cells.length && !g.T) g.p = S.pc[ev.team]; else newSeg(S); }

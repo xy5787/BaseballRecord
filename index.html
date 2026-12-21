@@ -204,6 +204,7 @@ td.l,th.l{text-align:left}
     <div id="switchNote" role="status"></div>
     <div id="lockNote" class="banner" hidden></div>
     <div id="editBar" class="editbar" hidden></div>
+    <div id="pcFix" class="editbar" hidden></div>
     <div class="recgrid">
       <div id="sheetCol">
         <div class="sheetbar"><div class="tg" id="sheetTab"></div><div id="noteBox"></div><span id="liveTag"></span></div>
@@ -497,6 +498,8 @@ body.editing .strip{background:var(--warn)}
 .hm.tto td{min-width:80px;height:46px}
 .hm td[data-lo]{opacity:.45}
 @media (max-width:520px){.sitr.ttr,.sitr.lor{grid-template-columns:78px minmax(0,1fr);}.sitr.ttr em,.sitr.lor em{grid-column:1/-1}}
+.pcrow{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;border-top:1px dashed var(--warn);padding-top:8px}
+.pcrow em{font-style:normal}
 .lnk{border:0;background:none;padding:6px 0;min-height:36px;font-weight:700;color:var(--field);text-decoration:underline;text-underline-offset:3px;text-align:left}
 .xpbox .spchart{border:0;padding:0}.xpbox .splg{font-size:15px}
 </style>
@@ -618,7 +621,7 @@ body.editing .strip{background:var(--warn)}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script>window.APP_VERSION = 'v28';</script>
+<script>window.APP_VERSION = 'v29';</script>
 <script src="firebase-config.js"></script>
 <script src="engine.js"></script>
 <script src="app.js"></script>

@@ -254,7 +254,7 @@ function renderRec() {
   $('bRedo').hidden = !redo.length || !!ed;
   ['bBatter', 'bSub', 'bPc', 'bEnd'].forEach(id => $(id).hidden = S.over);
   if (ed) $('bEnd').hidden = true;
-  renderEditBar();
+  renderEditBar(); pcOffBanner();
   if (S.over) $('switchNote').textContent = '';
   $('endBannerX') && ($('endBannerX').innerHTML = '');
   const lk = lockedByOther(G) && !S.over;
@@ -609,6 +609,7 @@ function editMenu(i) {
     '<button class="btn" data-em="before"><b>' + (isPA ? '이 타석 앞에 끼워 넣기' : '이 기록 앞에 끼워 넣기') + '</b><span>빠뜨린 타석·도루·교체 등을 이 앞에 추가합니다.</span></button>' +
     '<button class="btn" data-em="after"><b>' + (isPA ? '이 타석 뒤에 끼워 넣기' : '이 기록 뒤에 끼워 넣기') + '</b><span>이 다음에 있었던 일을 추가합니다.</span></button>' +
     '<button class="btn red" data-em="del"><b>' + (isPA ? '이 타석 지우기' : '이 기록 지우기') + '</b><span>' + (isPA ? '이 타석의 투구까지 함께 지웁니다. 같은 타석의 도루·폭투는 남깁니다.' : '이 기록 하나만 지웁니다.') + '</span></button>' +
+    (ev.t === 'pc' ? '<button class="btn" data-em="pcteam"><b>' + (ev.team === US() ? '상대 팀 투수 교체로 바꾸기' : '우리 팀 투수 교체로 바꾸기') + '</b><span>지금: ' + esc(G.teams[ev.team].name) + ' 투수 교체 (' + esc(ev.name) + ')</span></button>' : '') +
     '<button class="btn" data-em="memo"><b>메모</b><span>' + (ev.memo ? esc(ev.memo) : '이 기록에 메모 남기기') + '</span></button></div>' +
     '<div class="foot"><button class="btn" data-close>닫기</button><span></span></div>');
   $('shB').querySelector('.emenu').onclick = e => {
@@ -619,6 +620,7 @@ function editMenu(i) {
     else if (k === 'after') startEdit(i + 1, null);
     else if (k === 'del') confirmDel(i);
     else if (k === 'memo') evMemo(i);
+    else if (k === 'pcteam') { closeSheet(); if (ev.team === US()) movePcToOpp([i]); else { ev.team = US(); ev.ok = 1; save(G); lastHalfKey = ''; renderAll(); lastHalfKey = halfKey(); afterEdit('우리 팀 투수 교체로 바꿨습니다'); } }
   };
 }
 function evMemo(i) {
@@ -833,16 +835,50 @@ function saveLineup(quiet) {
   if (!quiet) toast('라인업 저장' + (moves.length ? ' · 위치 이동 ' + moves.length + '건 기록' : '') + (renamed ? ' · 이름·번호 ' + renamed + '건 수정' : ''));
 }
 $('bPc').onclick = () => guard(G, () => openPc());
-function openPc() {
+// 투수 교체는 지금 수비 중인 팀이 기본: 우리 공격 중이면 상대 투수, 우리 수비 중이면 우리 투수
+function openPc(team) {
   if (!G) return;
-  const t = US(), cur = BS.curP(S, t).name;
-  const roster = S.slots[t].map(a => a[a.length - 1]).concat(bench(t)).filter(p => p.name !== cur);
-  openSheet('투수 교체', G.teams[t].name + ' · 수비 시트에 새 투수 줄이 생깁니다. 지금 투수: ' + cur,
-    '<div class="sec"><b>라인업·SUB에서 고르기</b><div class="chips" id="pcC">' + roster.map((p, i) => '<button data-pi="' + i + '">' + esc(BS.pLabel(p)) + (p.pos ? ' · ' + esc(p.pos) : '') + '</button>').join('') + '</div></div>' +
-    '<div class="sec"><b>새 투수</b><div class="row"><input id="pcN" list="rosterDL" autocomplete="off" placeholder="이름" style="flex:2"><input id="pcNo" placeholder="등번호" inputmode="numeric" style="flex:1"></div></div>' +
+  const field = 1 - S.half, t = team != null ? team : field, ours = t === US(), cur = BS.curP(S, t).name;
+  const nextNo = S.pit[t].length + 1, auto = nextNo + '번 투수';
+  const roster = ours ? S.slots[t].map(a => a[a.length - 1]).concat(bench(t)).filter(p => p.name !== cur) : [];
+  openSheet('투수 교체', '지금 ' + G.teams[t].name + ' 투수: ' + cur + (t === field ? '' : ' · 지금 수비 중인 팀이 아닙니다. 다음 수비 때부터 이 투수가 던집니다.'),
+    '<div class="sec"><b>어느 팀 투수가 바뀌나요?</b><div class="tg" id="pcT">' + [[THEM(), G.teams[THEM()].name + ' (상대)'], [US(), G.teams[US()].name + ' (우리)']].map(([k, l]) => '<button data-pt="' + k + '" aria-pressed="' + (k === t) + '">' + esc(l) + (k === field ? ' · 수비 중' : '') + '</button>').join('') + '</div></div>' +
+    (ours ? '<div class="sec"><b>라인업·SUB에서 고르기</b><div class="chips" id="pcC">' + roster.map((p, i) => '<button data-pi="' + i + '">' + esc(BS.pLabel(p)) + (p.pos ? ' · ' + esc(p.pos) : '') + '</button>').join('') + '</div></div>' +
+      '<div class="sec"><b>새 투수</b><div class="row"><input id="pcN" list="rosterDL" autocomplete="off" placeholder="이름" style="flex:2"><input id="pcNo" placeholder="등번호" inputmode="numeric" style="flex:1"></div></div>'
+      : '<div class="sec"><b>새 상대 투수</b><div class="row"><input id="pcN" autocomplete="off" placeholder="' + esc(auto) + ' (이름을 모르면 비워 두세요)" style="flex:2"><input id="pcNo" placeholder="등번호" inputmode="numeric" style="flex:1"></div><p class="small">이름을 비워 두면 "' + esc(auto) + '"(으)로 기록됩니다.</p></div>') +
     '<div class="foot"><button class="btn" data-close>취소</button><button class="btn pri" id="pcOk">교체 기록</button></div>');
-  $('pcC').onclick = e => { const x = e.target.closest('[data-pi]'); if (!x) return; const p = roster[+x.dataset.pi]; $('pcN').value = p.name; $('pcNo').value = p.no || ''; $('pcC').querySelectorAll('button').forEach(y => y.setAttribute('aria-pressed', y === x)); };
-  $('pcOk').onclick = () => { const n = $('pcN').value.trim(); if (!n) { $('pcN').focus(); return; } commit({ t: 'pc', team: t, name: n, no: $('pcNo').value.trim() }); };
+  $('pcT').onclick = e => { const b = e.target.closest('[data-pt]'); if (b && +b.dataset.pt !== t) openPc(+b.dataset.pt); };
+  if ($('pcC')) $('pcC').onclick = e => { const x = e.target.closest('[data-pi]'); if (!x) return; const p = roster[+x.dataset.pi]; $('pcN').value = p.name; $('pcNo').value = p.no || ''; $('pcC').querySelectorAll('button').forEach(y => y.setAttribute('aria-pressed', y === x)); };
+  $('pcOk').onclick = () => { let n = $('pcN').value.trim(); if (!n) { if (ours) { $('pcN').focus(); return; } n = auto; } commit({ t: 'pc', team: t, name: n, no: $('pcNo').value.trim() }); };
+}
+// 예전 버전: 우리 공격 중 투수 교체가 우리 팀 투수로 들어감 → 확인해서 고치기
+function pcOffBanner() {
+  const el = $('pcFix'); if (!el) return;
+  const ids = (S && S.pcOff || []).filter(i => G.events[i] && G.events[i].t === 'pc');
+  if (!ids.length || ed) { el.hidden = true; return; }
+  el.hidden = false;
+  const ourNames = new Set(S.slots[US()].flat().concat(bench(US())).map(p => p.name));
+  el.innerHTML = '<div style="flex:1 1 100%"><b>공격 중에 기록된 우리 팀 투수 교체 ' + ids.length + '건 확인</b><br><span class="small">예전 버전에서는 우리 공격 중에 투수 교체를 누르면 우리 투수가 바뀌었습니다. 상대 투수 교체를 적으려던 것이면 상대 팀으로 옮기고, 다음 수비 때 나올 우리 투수를 미리 적은 것이면 그대로 두세요.</span></div>' +
+    ids.map(i => { const ev = G.events[i], mine = ourNames.has(ev.name); return '<div class="pcrow"><span>' + esc(evLabel(i)) + ' → <b>' + esc(ev.name) + '</b>' + (mine ? ' <em class="small">(우리 선수 이름이라 우리 투수 교체일 가능성이 큽니다)</em>' : ' <em class="small">(우리 라인업에 없는 이름이라 상대 투수일 가능성이 큽니다)</em>') + '</span><span class="row"><button class="btn sm" data-pk="' + i + '">우리 투수 맞음</button><button class="btn sm' + (mine ? '' : ' pri') + '" data-pm="' + i + '">상대 투수로 옮기기</button></span></div>'; }).join('');
+  el.onclick = e => {
+    const k = e.target.closest('[data-pk]'), m = e.target.closest('[data-pm]');
+    if (k) guard(G, () => { G.events[+k.dataset.pk].ok = 1; save(G); renderAll(); toast('우리 투수 교체로 두었습니다'); });
+    if (m) guard(G, () => movePcToOpp([+m.dataset.pm]));
+  };
+}
+function movePcToOpp(ids) {
+  const them = THEM(), ourNames = new Set(S.slots[US()].flat().concat(bench(US())).map(p => p.name)), moved = [];
+  ids.forEach(i => { const ev = G.events[i]; ev.team = them; delete ev.ok; moved.push(ev.name); if (!ev.name || ourNames.has(ev.name)) ev.name = ''; });
+  // 이름이 비었거나 우리 선수 이름이던 상대 투수는 등판 순서대로 'n번 투수'
+  let n = 1;
+  G.events.forEach(ev => { if (ev.t === 'pc' && ev.team === them) { n++; if (!ev.name) ev.name = n + '번 투수'; } });
+  save(G);
+  // 예전 버그로 선수단에 자동 추가된 상대 투수 이름 정리(어느 경기에도 우리 선수로 나오지 않으면 삭제)
+  const app = appearances(); let rc = false;
+  moved.forEach(n => { const r = rFind(n); if (r && r.auto && !app[n]) { r.del = true; r.upd = Date.now(); rc = true; } });
+  if (rc) saveRoster();
+  lastHalfKey = ''; renderAll(); lastHalfKey = halfKey();
+  afterEdit(ids.length + '건을 상대 투수 교체로 옮겼습니다');
 }
 $('bEnd').onclick = () => guard(G, () => openEnd(''));
 function openEnd(reason) {
@@ -2496,7 +2532,7 @@ $('ng').addEventListener('submit', e => {
   if (!pn) { $('luPn').focus(); toast('투수 칸을 채워 주세요'); return; }
   const us = { name: $('ngUs').value.trim() || '우리 팀', lineup, subs, pitcher: { name: pn, no: $('luPo').value.trim() } };
   const n = Math.min(15, Math.max(7, +$('ngOppN').value || 9));
-  const th = { name: $('ngThem').value.trim() || '상대 팀', lineup: Array.from({ length: n }, (_, i) => ({ name: (i + 1) + '번', no: '', pos: '' })), pitcher: { name: '상대 투수', no: '' } };
+  const th = { name: $('ngThem').value.trim() || '상대 팀', lineup: Array.from({ length: n }, (_, i) => ({ name: (i + 1) + '번', no: '', pos: '' })), pitcher: { name: '1번 투수', no: '' } };
   const g = { id: 'g' + Date.now().toString(36), meta: { date: $('ngDate').value || today(), time: $('ngHH').value ? $('ngHH').value + ':' + ($('ngMM').value || '00') : '', league: $('ngLeague').value.trim(), comp: { name: ($('ngComp').value === '__new' ? $('ngCompX').value.trim() : $('ngComp').value) || '연습경기', stage: $('ngStage').value }, trackDef: $('ngTrackDef').checked, trackOff: $('ngTrackOff').checked, quick: $('ngQuick').checked }, us: home, teams: home ? [th, us] : [us, th], events: [], created: Date.now() };
   save(g); G = g; redo = []; overrideSlot = null; tab = null; lastHalfKey = ''; $('ng').reset(); $('ngUs').value = us.name; buildLineupForm(); show('rec');
   toast(home ? '말공: 수비 시트로 시작합니다' : '초공: 공격 시트로 시작합니다');
@@ -2507,7 +2543,7 @@ $('bDemo').onclick = makeDemo;
 function makeDemo() {
   const pos = ['2B', 'SS', '3B', 'C', '1B', 'LF', 'P', 'RF', 'CF'];
   const us = { name: '클래스', lineup: pos.map((p, i) => ({ name: '선수' + (i + 1), no: '', pos: p })), subs: [{ name: '정현우', no: '', pos: 'P' }, { name: '후보1', no: '', pos: '' }, { name: '후보2', no: '', pos: '' }], pitcher: { name: '이근영', no: '' } };
-  const th = { name: '상대 팀', lineup: Array.from({ length: 9 }, (_, i) => ({ name: (i + 1) + '번', no: '', pos: '' })), pitcher: { name: '상대 투수', no: '' } };
+  const th = { name: '상대 팀', lineup: Array.from({ length: 9 }, (_, i) => ({ name: (i + 1) + '번', no: '', pos: '' })), pitcher: { name: '1번 투수', no: '' } };
   const g = { id: 'demo' + Date.now().toString(36), demo: true, meta: { date: today(), league: '예시 경기', comp: { name: '연습경기', stage: '' }, trackDef: true, trackOff: false, quick: true }, us: 1, teams: [th, us], events: [], created: Date.now() };
   const pa = (seq, code, o) => { for (const k of seq) g.events.push({ t: 'p', k }); const s = BS.replay(g), d = BS.defaults(s, code), ev = Object.assign({ t: 'pa', code, mv: d.mv, bTo: d.bTo }, o || {}); const v = BS.validate(s, ev, g); if (v.autoNoRun) ev.noRun = true; ev.rbi = ev.noRun ? 0 : BS.autoRBI(s, ev); g.events.push(ev); };
   const run = (code, mv) => g.events.push({ t: 'run', code, mv });
