@@ -210,10 +210,13 @@ function renderRec() {
   $('score').textContent = G.teams[0].name + ' ' + BS.total(S.runs[0]) + ' : ' + BS.total(S.runs[1]) + ' ' + G.teams[1].name;
 
   const tb = tab || (S.over ? 'off' : autoTab());
-  $('sheetTab').innerHTML = [['off', '공격 시트 · ' + G.teams[US()].name], ['def', '수비 시트 · 투수 기록']].map(([k, l]) => '<button data-tab="' + k + '" aria-pressed="' + (tb === k) + '">' + esc(l) + '</button>').join('');
+  $('sheetTab').innerHTML = (isKBO() ? [['off', G.teams[US()].name + ' 공격 기록지'], ['def', G.teams[THEM()].name + ' 공격 기록지 · 우리 투수']] : [['off', '공격 시트 · ' + G.teams[US()].name], ['def', '수비 시트 · 투수 기록']]).map(([k, l]) => '<button data-tab="' + k + '" aria-pressed="' + (tb === k) + '">' + esc(l) + '</button>').join('');
   $('liveTag').textContent = S.over ? '경기 종료 · 열람 중' : tb === autoTab() ? '지금 입력 중인 시트' : '보기만 하는 중 · 입력은 ' + (off ? '공격' : '수비') + ' 시트에 들어갑니다';
-  if (tb === 'off') { $('liveSheet').innerHTML = offSheet(US()); $('sheetExtra').innerHTML = ''; }
-  else { $('liveSheet').innerHTML = defSheet(THEM()); $('sheetExtra').innerHTML = defExtra(THEM()); bindDefExtra(); }
+  $('noteBox').innerHTML = noteTg();
+  $('liveSheet').classList.toggle('kbomode', isKBO());
+  if (tb === 'off') { $('liveSheet').innerHTML = isKBO() ? kboSheet(US()) : offSheet(US()); $('sheetExtra').innerHTML = ''; }
+  else { $('liveSheet').innerHTML = isKBO() ? kboSheet(THEM()) : defSheet(THEM()); $('sheetExtra').innerHTML = defExtra(THEM()); bindDefExtra(); }
+  pitchLabels();
   const nx = $('liveSheet').querySelector('.nx');
   if (nx) {
     const box = $('liveSheet'), st = box.querySelector('td.nm'), sw = st ? st.offsetWidth : 0, hd = 34;
@@ -229,20 +232,20 @@ function renderRec() {
     $('now').innerHTML = (off ? '<span class="small">' + esc(G.teams[t].name) + ' 공격 · ' + pa + '번째 타석</span><br><b>' + (s + 1) + '번 ' + esc(slotName(t, s)) + '</b>'
       : '<span class="small">' + esc(G.teams[t].name) + ' 공격 · 투수 ' + esc(BS.pLabel(pp)) + ' (' + pp.NP + '구)</span><br><b>' + esc(G.teams[t].name) + ' ' + (s + 1) + '번 타자</b>') +
       (overrideSlot != null ? ' <span class="small" style="color:var(--warn)">타순 직접 지정</span>' : '') +
-      (tr ? '<div class="seq">' + (esc(S.pseq) || '<em>첫 공을 눌러 주세요</em>') + (S.pseq ? '<em>' + (S.pseq.length + 1) + '구째</em>' : '') + '</div>' : '') +
+      (tr ? '<div class="seq">' + (esc(seqShow(S.pseq)) || '<em>첫 공을 눌러 주세요</em>') + (S.pseq ? '<em>' + (S.pseq.length + 1) + '구째</em>' : '') + '</div>' : '') +
       (runnerList() ? '<div class="small">주자 ' + esc(runnerList()) + '</div>' : '');
   }
   $('pitchRow').hidden = !tr;
   const grp = (title, cls, codes) => '<div class="grp"><h3>' + title + '</h3><div class="pad ' + cls + '">' + codes.map(c => {
     const d = BS.BY[c];
-    return '<button data-c="' + c + '"' + (S.over ? ' disabled' : '') + '><b>' + esc(d.sym) + '</b><span>' + esc(d.ko) + '</span></button>';
+    return '<button data-c="' + c + '"' + (S.over ? ' disabled' : '') + '><b>' + esc(isKBO() ? KBO_SYM[c][0].replace(/ \(.*\)$/, '') : d.sym) + '</b><span>' + esc(d.ko) + '</span></button>';
   }).join('') + '</div></div>';
   const runs = [1, 2, 3].some(b => S.bases[b]);
   $('pads').innerHTML = (tr ? '<p class="small" style="margin:10px 0 0">결과가 나온 마지막 공은 S·B를 누르지 말고 아래 결과를 누르세요. 4번째 볼·3번째 스트라이크는 S·B만 눌러도 됩니다.</p>' : '') +
     grp('안타 · 출루', 'hit', ['1B', '2B', '3B', 'HR', 'BB', 'IBB', 'HBP', 'E', 'FC', 'CI']) +
     grp('삼진 · 낫아웃', 'so', ['K', 'KL', 'KO', 'KWP', 'KPB', 'KE']) +
     grp('아웃', 'out', ['GO', 'FO', 'LO', 'FF', 'IFF', 'SH', 'SF', 'DP', 'TP']) +
-    '<div class="grp"><h3>주자 플레이 (타석 도중)' + (runs ? '' : ' · 주자 없음') + '</h3><div class="pad out">' + BS.RUNS.map(d => '<button data-r="' + d.c + '"' + (!runs || S.over ? ' disabled' : '') + '><b>' + esc(d.sym) + '</b><span>' + esc(d.ko) + '</span></button>').join('') + '</div></div>';
+    '<div class="grp"><h3>주자 플레이 (타석 도중)' + (runs ? '' : ' · 주자 없음') + '</h3><div class="pad out">' + BS.RUNS.map(d => '<button data-r="' + d.c + '"' + (!runs || S.over ? ' disabled' : '') + '><b>' + esc(isKBO() ? KBO_RUN[d.c][0] : d.sym) + '</b><span>' + esc(d.ko) + '</span></button>').join('') + '</div></div>';
   const last = G.events[G.events.length - 1];
   $('bUndo').disabled = !last; $('bUndo').textContent = last ? '되돌리기 · ' + evName(last) : '되돌리기';
   $('bRedo').hidden = !redo.length;
@@ -314,7 +317,7 @@ function offSheet(t) {
       const c = cellAt(s, k);
       if (!c) { h += '<td class="r' + (k === nxk ? ' nx' : '') + '"></td><td class="sd"></td>'; continue; }
       const first = c.pi > 0 && !S.cells.some(x => x.t === t && x.s === s && x.pi === c.pi && x.pa < c.pa), pl = a[c.pi] || {}, sc = c.pi > 0 ? ' subc' : '';
-      h += '<td class="r' + sc + (first ? ' sub1' : '') + '" data-cell="' + c.id + '">' + (first ? '<span class="sl">' + esc((KIND[pl.kind] || '교체') + ' ' + pl.name) + '</span>' : '') + esc(c.text) + (c.seq && BS.tracked(G, t) ? '<div class="small" style="font-weight:400">' + esc(c.seq) + '</div>' : '') + '</td><td class="sd' + sc + '">' + sideText(c) + '</td>';
+      h += '<td class="r' + sc + (first ? ' sub1' : '') + '" data-cell="' + c.id + '">' + (first ? '<span class="sl">' + esc((KIND[pl.kind] || '교체') + ' ' + pl.name) + '</span>' : '') + esc(c.text) + (c.seq && BS.tracked(G, t) ? '<div class="small" style="font-weight:400">' + esc(teamSeq(c.seq)) + '</div>' : '') + '</td><td class="sd' + sc + '">' + sideText(c) + '</td>';
     }
     const memos = S.cells.filter(c => c.t === t && c.s === s && c.memo).map(c => c.memo);
     h += '<td class="tot">' + slotTotalsList(t, s).map(esc).join('<br>') + '</td><td class="memo">' + esc(memos.join(' / ')) + '</td></tr>';
@@ -359,9 +362,9 @@ function defSheet(t) {
       const id = g.cells[k];
       if (id != null) {
         const c = S.cells[id];
-        h += '<td class="dc" data-cell="' + id + '"><div class="tp"><span>' + esc(c.seq) + '</span>' + (c.scored ? '<span class="ck">✓</span>' : '') + '</div><div class="bt"><span>' + (c.s + 1) + '</span><span>' + esc(c.text) + '</span></div></td>';
+        h += '<td class="dc" data-cell="' + id + '"><div class="tp"><span>' + esc(teamSeq(c.seq)) + '</span>' + (c.scored ? '<span class="ck">✓</span>' : '') + '</div><div class="bt"><span>' + (c.s + 1) + '</span><span>' + esc(c.text) + '</span></div></td>';
       } else if (isLive && k === g.cells.length) {
-        h += '<td class="dc nx"><div class="tp"><span>' + esc(S.pseq) + '</span></div><div class="bt"><span>' + (curSlot() + 1) + '</span><span></span></div></td>';
+        h += '<td class="dc nx"><div class="tp"><span>' + esc(teamSeq(S.pseq)) + '</span></div><div class="bt"><span>' + (curSlot() + 1) + '</span><span></span></div></td>';
       } else h += '<td class="dc"><div class="tp"></div><div class="bt"><span></span><span></span></div></td>';
     }
     h += '<td class="st">' + g.S + '</td><td class="st">' + g.B + '</td><td class="st"><b>' + g.T + '</b></td><td class="st">' + g.BB + '</td><td class="st">' + g.K + '</td><td class="st">' + g.H + '</td><td class="st">' + g.R + '</td></tr>';
@@ -389,7 +392,7 @@ function bindDefExtra() {
 function evName(ev) {
   if (ev.t === 'pa') return BS.BY[ev.code].sym;
   if (ev.t === 'run') return BS.RBY[ev.code].sym;
-  return { p: ev.k, sub: '교체', pos: '수비 위치', pc: '투수 교체', memo: '메모', end: '종료' }[ev.t] || ev.t;
+  return { p: ev.k === 'M' ? '헛S' : ev.k, sub: '교체', pos: '수비 위치', pc: '투수 교체', memo: '메모', end: '종료' }[ev.t] || ev.t;
 }
 
 document.addEventListener('click', e => {
@@ -402,13 +405,13 @@ document.addEventListener('click', e => {
 function pitchTap(k) {
   if (!G || S.over) return;
   if (k === 'B' && S.count.b >= 3) { startPA('BB'); return; }
-  if (k === 'S' && S.count.s >= 2) { openK(); return; }
+  if ((k === 'S' || k === 'M') && S.count.s >= 2) { openK(); return; }
   commit({ t: 'p', k }, true);
 }
 function openK() {
   const nao = !(S.bases[1] && S.outs < 2);
   openSheet('세 번째 스트라이크', '삼진 종류를 고르세요.' + (nao ? ' 낫아웃 상황입니다.' : ' 1루 주자가 있고 2아웃 미만이라 낫아웃은 성립하지 않습니다.'),
-    '<div class="pad so">' + ['K', 'KL'].concat(nao ? ['KO', 'KWP', 'KPB', 'KE'] : []).map(c => '<button data-k3="' + c + '"><b>' + esc(BS.BY[c].sym) + '</b><span>' + esc(BS.BY[c].ko) + '</span></button>').join('') + '</div><div class="foot"><button class="btn" data-close>취소</button><span></span></div>');
+    '<div class="pad so">' + ['K', 'KL'].concat(nao ? ['KO', 'KWP', 'KPB', 'KE'] : []).map(c => '<button data-k3="' + c + '"><b>' + esc(isKBO() ? KBO_SYM[c][0] : BS.BY[c].sym) + '</b><span>' + esc(BS.BY[c].ko) + '</span></button>').join('') + '</div><div class="foot"><button class="btn" data-close>취소</button><span></span></div>');
   $('shB').querySelectorAll('[data-k3]').forEach(b => b.onclick = () => { const c = b.dataset.k3; closeSheet(); startPA(c); });
 }
 $('bUndo').onclick = () => guard(G, undo);
@@ -460,7 +463,7 @@ function buildEv() {
 function openDraft() {
   const isPA = draft.t === 'pa', d = isPA ? BS.BY[draft.code] : BS.RBY[draft.code];
   const s = isPA ? (draft.slot != null ? draft.slot : S.next[bat()]) : null;
-  openSheet(d.sym + ' · ' + d.ko, isPA ? (s + 1) + '번 ' + slotName(bat(), s) + ' · ' + BS.halfLabel(S.inning, S.half) + ' ' + S.outs + '아웃' + (S.pseq ? ' · 투구 ' + S.pseq : '') : BS.halfLabel(S.inning, S.half) + ' ' + S.outs + '아웃 · ' + d.desc,
+  openSheet(d.sym + ' · ' + d.ko, isPA ? (s + 1) + '번 ' + slotName(bat(), s) + ' · ' + BS.halfLabel(S.inning, S.half) + ' ' + S.outs + '아웃' + (S.pseq ? ' · 투구 ' + seqShow(S.pseq) : '') : BS.halfLabel(S.inning, S.half) + ' ' + S.outs + '아웃 · ' + d.desc,
     '<div id="dF"></div><div id="dR"></div><div id="dB"></div><div class="sec"><b>메모 (선택)</b><textarea id="dMemo" placeholder="타구 질, 수비 위치, 판정 이슈 등"></textarea></div><div class="chk" id="dC"></div>' +
     '<div class="foot"><button class="btn" data-close>취소</button><button class="btn pri" id="dOk">저장</button></div>');
   $('dMemo').value = draft.memo || '';
@@ -552,7 +555,7 @@ $('liveSheet').addEventListener('click', e => {
 });
 function cellMemo(td) {
   const x = S.cells[+td.dataset.cell], d = BS.BY[x.code];
-  openSheet(x.text + ' · ' + d.ko, (x.s + 1) + '번 ' + slotName(x.t, x.s) + ' · ' + x.inn + '회' + (x.seq ? ' · 투구 ' + x.seq : ''),
+  openSheet(x.text + ' · ' + d.ko, (x.s + 1) + '번 ' + slotName(x.t, x.s) + ' · ' + x.inn + '회' + (x.seq ? ' · 투구 ' + seqShow(x.seq) : ''),
     '<p>' + esc(d.desc) + '</p><div class="sec"><b>메모</b><textarea id="cM">' + esc(G.events[x.ev].memo || '') + '</textarea></div><div class="foot"><button class="btn" data-close>닫기</button><button class="btn pri" id="cOk">메모 저장</button></div>');
   $('cOk').onclick = () => { G.events[x.ev].memo = $('cM').value.trim(); if (!G.events[x.ev].memo) delete G.events[x.ev].memo; save(G); closeSheet(); renderAll(); };
 }
@@ -731,7 +734,7 @@ function offTable(t) {
 function defTable(t) {
   const f = 1 - t, segs = S.seg[t].filter(g => g.cells.length || g.T); let M = 1; segs.forEach(g => M = Math.max(M, g.cells.length));
   const rows = [['이닝', '투수'].concat(Array.from({ length: M }, (_, i) => [(i + 1) + ' 투구', '타순', '결과']).flat(), ['S', 'B', 'T', '4사구', 'K', 'H', '실점'])];
-  segs.forEach(g => { const r = [g.inn, S.pit[f][g.p].name]; for (let k = 0; k < M; k++) { const c = S.cells[g.cells[k]]; r.push(c ? c.seq + (c.scored ? ' ✓' : '') : '', c ? c.s + 1 : '', c ? c.text : ''); } rows.push(r.concat([g.S, g.B, g.T, g.BB, g.K, g.H, g.R])); });
+  segs.forEach(g => { const r = [g.inn, S.pit[f][g.p].name]; for (let k = 0; k < M; k++) { const c = S.cells[g.cells[k]]; r.push(c ? teamSeq(c.seq) + (c.scored ? ' ✓' : '') : '', c ? c.s + 1 : '', c ? c.text : ''); } rows.push(r.concat([g.S, g.B, g.T, g.BB, g.K, g.H, g.R])); });
   rows.push([]); rows.push(['투수', '이닝', '실점', '자책', '평균자책(7)', 'S', 'B', 'T', '4사구', 'K', 'H']);
   const er = G.meta.er || {};
   S.pit[f].forEach((p, i) => rows.push([p.name, ip(p.outs), p.R, erOf(G, f, i, p), era7(erOf(G, f, i, p), p.outs), p.PS, p.PB, p.NP, p.BB + p.HBP, p.SO, p.H]));
@@ -789,7 +792,8 @@ function buildExport(kind) {
   exporting = true;
   let body;
   try {
-    body = kind === 'off' ? xpHead('공격 시트') + offSheet(US())
+    body = isKBO() ? (kind === 'off' ? xpHead(G.teams[US()].name + ' 공격 기록지 (KBO 공식 표기)') + kboSheet(US()) : xpHead(G.teams[THEM()].name + ' 공격 기록지 · 우리 투수 (KBO 공식 표기)') + kboSheet(THEM()))
+      : kind === 'off' ? xpHead('공격 시트') + offSheet(US())
       : xpHead('수비 시트 · 투수 기록') + defSheet(THEM()) + '<h3>투수 요약</h3>' + pitSummaryHTML(US()) + (G.meta.defNote ? '<h3>수비 코멘트</h3><p class="xpn">' + esc(G.meta.defNote) + '</p>' : '');
   } finally { exporting = false; }
   const box = document.createElement('div'); box.className = 'xpbox'; box.innerHTML = body; return box;
@@ -803,7 +807,7 @@ async function makeImage(kind) {
 async function exportImage(kind, btn) {
   const lbl = btn && btn.textContent; if (btn) { btn.disabled = true; btn.textContent = '만드는 중…'; }
   try {
-    const blob = await makeImage(kind), name = baseName() + (kind === 'off' ? '_공격시트.png' : '_수비시트.png');
+    const blob = await makeImage(kind), name = baseName() + (kind === 'off' ? '_공격시트' : '_수비시트') + (isKBO() ? '_KBO공식' : '') + '.png';
     const ok = await saveFile(name, blob);
     const url = URL.createObjectURL(blob);
     $('xpPrev').innerHTML = '<p class="small">' + (ok ? '저장 창이 안 떴다면 ' : '이 화면에서는 파일로 저장할 수 없어요. ') + '아래 이미지를 길게 눌러 사진에 저장하거나 공유하세요.</p><img alt="' + (kind === 'off' ? '공격 시트' : '수비 시트') + ' 이미지" src="' + url + '">';
@@ -848,8 +852,8 @@ async function exportXlsx(btn) {
 }
 function openExport(ended) {
   if (!G) return;
-  openSheet(ended ? '경기 종료 · 기록 내보내기' : '기록 내보내기', G.teams[0].name + ' ' + BS.total(S.runs[0]) + ' : ' + BS.total(S.runs[1]) + ' ' + G.teams[1].name + ' · 표 형태 그대로 이미지와 엑셀로 저장합니다.',
-    '<div class="exp"><button class="btn pri" id="xpOff">공격 시트 이미지</button><button class="btn pri" id="xpDef">수비 시트 이미지</button><button class="btn pri" id="xpX">엑셀(.xlsx) 저장</button></div><div id="xpPrev" class="xpprev"></div><div class="foot"><button class="btn" data-close>닫기</button><span></span></div>');
+  openSheet(ended ? '경기 종료 · 기록 내보내기' : '기록 내보내기', G.teams[0].name + ' ' + BS.total(S.runs[0]) + ' : ' + BS.total(S.runs[1]) + ' ' + G.teams[1].name + ' · 표 형태 그대로 이미지와 엑셀로 저장합니다. 이미지는 아래에서 고른 표기로 만들어집니다(엑셀은 팀 표기).',
+    '<div class="row" style="margin-bottom:10px"><span class="small">이미지 표기</span>' + noteTg() + '</div><div class="exp"><button class="btn pri" id="xpOff">공격 시트 이미지</button><button class="btn pri" id="xpDef">수비 시트 이미지</button><button class="btn pri" id="xpX">엑셀(.xlsx) 저장</button></div><div id="xpPrev" class="xpprev"></div><div class="foot"><button class="btn" data-close>닫기</button><span></span></div>');
   $('xpOff').onclick = e => exportImage('off', e.currentTarget);
   $('xpDef').onclick = e => exportImage('def', e.currentTarget);
   $('xpX').onclick = e => exportXlsx(e.currentTarget);
@@ -862,7 +866,10 @@ function renderLog() {
   S.log.forEach(l => {
     if (l.kind === 'half') return;
     if (l.half && l.half !== lastHalf) { h += '<li class="half">' + esc(l.half) + '</li>'; lastHalf = l.half; }
-    h += '<li><span class="s">' + esc(l.sym || '') + '</span><span>' + esc(l.text) + (l.outs != null ? ' <span class="small">(' + l.outs + '아웃)</span>' : '') +
+    let sym = l.sym || '';
+    if (isKBO() && l.kind === 'pa') { const c = S.cells.find(x => x.ev === l.i); if (c) sym = kboText(c); }
+    else if (isKBO() && l.kind === 'run') { const ev = G.events[l.i]; if (ev) sym = runSym(ev.code) + (ev.fld ? dsh(ev.fld) : ''); }
+    h += '<li><span class="s">' + esc(sym) + '</span><span>' + esc(l.text) + (l.outs != null ? ' <span class="small">(' + l.outs + '아웃)</span>' : '') +
       (l.memo ? '<span class="mm">' + esc(l.memo) + '</span>' : '') + (l.i != null ? '<button class="ed" data-i="' + l.i + '">메모 ' + (l.memo ? '수정' : '추가') + '</button>' : '') + '</span></li>';
   });
   $('log').innerHTML = h || '<li class="small">아직 기록이 없습니다.</li>';
@@ -879,12 +886,14 @@ function logMemo(b) {
 
 /* ---------- 용어집 ---------- */
 function renderGloss() {
+  $('glNote').innerHTML = noteTg();
   if ($('gl').dataset.done) return;
   $('posg').innerHTML = FPOS.map(([n, k]) => '<div><b>' + n + '</b>' + esc(BS.POS[n]) + '</div>').join('');
-  $('gl').innerHTML = '<thead><tr><th class="l">기호</th><th class="l">명칭</th><th class="l">언제·어떻게</th><th class="l">예시</th><th>타수</th></tr></thead><tbody>' +
-    BS.CODES.map(d => '<tr><td>' + esc(d.sym) + '</td><td>' + esc(d.ko) + '</td><td>' + esc(d.desc) + '</td><td>' + esc(d.ex) + '</td><td>' + (d.ab ? '포함' : '제외') + '</td></tr>').join('') + '</tbody>';
-  $('gl2').innerHTML = '<thead><tr><th class="l">기호</th><th class="l">명칭</th><th class="l">설명</th></tr></thead><tbody>' +
-    BS.RUNS.map(d => '<tr><td>' + esc(d.sym) + '</td><td>' + esc(d.ko) + '</td><td>' + esc(d.desc) + '</td></tr>').join('') + '</tbody>';
+  $('gl').innerHTML = '<thead><tr><th class="l">팀 표기</th><th class="l">KBO 공식</th><th class="l">명칭</th><th class="l">언제·어떻게</th><th class="l">공식 표기 설명</th><th>타수</th></tr></thead><tbody>' +
+    BS.CODES.map(d => '<tr><td><b>' + esc(d.sym) + '</b></td><td><b>' + esc(KBO_SYM[d.c][0]) + '</b></td><td>' + esc(d.ko) + '</td><td>' + esc(d.desc) + '</td><td>' + esc(KBO_SYM[d.c][1]) + '</td><td>' + (d.ab ? '포함' : '제외') + '</td></tr>').join('') + '</tbody>';
+  $('gl2').innerHTML = '<thead><tr><th class="l">팀 표기</th><th class="l">KBO 공식</th><th class="l">명칭</th><th class="l">설명</th></tr></thead><tbody>' +
+    BS.RUNS.map(d => '<tr><td><b>' + esc(d.sym) + '</b></td><td><b>' + esc(KBO_RUN[d.c][0]) + '</b></td><td>' + esc(d.ko) + '</td><td>' + esc(d.desc) + ' · ' + esc(KBO_RUN[d.c][1]) + '</td></tr>').join('') + '</tbody>';
+  $('kboEx').innerHTML = kboSamples();
   $('errList').innerHTML = ['한 이닝에 아웃 4개 이상', '낫아웃 불성립(1루 주자 있음 + 2아웃 미만)인데 낫아웃 생존·아웃 기록', '한 베이스에 주자 2명, 주자 역주행, 앞 주자 추월', '볼넷·사구에서 밀려나는 주자가 진루하지 않음', '2아웃 희생플라이, 득점 없는 희생플라이, 주자 없는 희생번트', '병살·삼중살인데 아웃 수나 주자 수가 맞지 않음', '홈런인데 홈인하지 않은 주자', '아웃 기록인데 타자가 살아 있음(→ 실책·야수선택으로)', '득점보다 많은 타점, 주자 없는데 도루·폭투']
     .map(x => '<li>' + esc(x) + '</li>').join('');
   $('gl').dataset.done = 1;
@@ -1143,7 +1152,7 @@ function playerGames(list, name) {
     const pits = S.pit[us].map((p, i) => [p, i]).filter(([p]) => p.name === name && (p.BF || p.outs || p.NP));
     if (!bats.length && !pits.length) return;
     const sum = k => bats.reduce((x, b) => x + (b[k] || 0), 0), B = {}; ['PA', 'AB', 'R', 'H', 'D', 'T', 'HR', 'RBI', 'BB', 'HBP', 'SO', 'SB', 'CS', 'SAC', 'SF'].forEach(k => B[k] = sum(k));
-    const seq = S.cells.filter(c => c.t === us && (S.slots[us][c.s][c.pi] || {}).name === name).map(c => c.text);
+    const seq = S.cells.filter(c => c.t === us && (S.slots[us][c.s][c.pi] || {}).name === name).map(c => isKBO() ? kboText(c) : c.text);
     const P = { outs: 0, BF: 0, NP: 0, H: 0, HR: 0, BB: 0, HBP: 0, SO: 0, R: 0, ER: 0 };
     pits.forEach(([p, i]) => { ['outs', 'BF', 'NP', 'H', 'HR', 'BB', 'HBP', 'SO', 'R'].forEach(k => P[k] += p[k] || 0); P.ER += erOf(g, us, i, p); });
     rows.push({ g, res, bat: bats.length ? B : null, seq, pit: pits.length ? P : null, pos: [...new Set(S.slots[us].flatMap(a => a.filter(p => p.name === name).map(p => p.pos)).filter(Boolean))] });
@@ -1321,7 +1330,7 @@ function countStats(rows) {
     o.np += r.seq.length + (r.last ? 1 : 0);
     const first = r.seq[0] || r.last;
     if (first) { o.fp++; const a = first === 'B' ? o.aB : o.aS; if (first !== 'B') o.fpS++; a.n++; a.ob += r.ob; }
-    for (const ch of r.seq) { if (ch === 'B') b = Math.min(3, b + 1); else if (ch === 'S') s = Math.min(2, s + 1); else if (ch === 'F') { if (s < 2) s++; else o.f2++; } seen.add(b + '-' + s); }
+    for (const ch of r.seq) { if (ch === 'B') b = Math.min(3, b + 1); else if (ch === 'S' || ch === 'M') s = Math.min(2, s + 1); else if (ch === 'F') { if (s < 2) s++; else o.f2++; } seen.add(b + '-' + s); }
     if ([...seen].some(k => k[0] === '3')) o.three++;
     seen.forEach(k => { const c = grid[k]; c.n++; c.ob += r.ob; c.k += r.k; c.bb += r.bb; });
   });
@@ -1635,6 +1644,205 @@ $('luRo').onclick = e => {
   $(id + 'n').value = p.name; if (!$(id + 'o').value) $(id + 'o').value = p.no || ''; if (!$(id + 'p').value && p.pos) $(id + 'p').value = p.pos;
   refreshPitchers(); luRoster();
 };
+
+const SEQK = { S: '○', M: '⊖', B: '＼', F: '△' };
+const seqShow = s => isKBO() ? String(s || '').split('').map(ch => SEQK[ch] || ch).join(' ') : teamSeq(s);
+function pitchLabels() {
+  const L = isKBO() ? { S: ['○', '스트라이크(루킹)'], M: ['⊖', '헛스윙'], B: ['＼', '볼'], F: ['△', '파울'] } : { S: ['S', '스트라이크'], M: ['S헛', '헛스윙 스트라이크'], B: ['B', '볼'], F: ['F', '파울'] };
+  document.querySelectorAll('#pitchRow [data-p]').forEach(b => { const l = L[b.dataset.p]; if (l) b.innerHTML = '<b>' + l[0] + '</b><span>' + l[1] + '</span>'; });
+}
+/* ---------- KBO 공식 기록법 표기 ----------
+   같은 이벤트 기록을 두 가지 표기로 보여 줍니다. 저장 데이터는 하나라서, 이미 적은 경기도 그대로 공식 기록지로 볼 수 있습니다. */
+let NOTE = (() => { try { return localStorage.getItem('bsk-notation') || 'team'; } catch (e) { return 'team'; } })();
+const isKBO = () => NOTE === 'kbo';
+function setNote(v) { NOTE = v; try { localStorage.setItem('bsk-notation', v); } catch (e) { } const g = $('gl'); if (g) delete g.dataset.done; document.querySelectorAll('.notetg [data-note]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.note === v))); renderAll(); if (view === 'gloss') renderGloss(); }
+const noteTg = () => '<div class="tg notetg" role="group" aria-label="표기 방식">' + [['team', '팀 표기'], ['kbo', 'KBO 공식']].map(([k, l]) => '<button data-note="' + k + '" aria-pressed="' + (NOTE === k) + '">' + l + '</button>').join('') + '</div>';
+document.addEventListener('click', e => { const b = e.target.closest('[data-note]'); if (b && b.dataset.note !== NOTE) setNote(b.dataset.note); });
+const HANJA = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二'];
+const POSNUM = { P: '1', C: '2', '1B': '3', '2B': '4', '3B': '5', SS: '6', LF: '7', CF: '8', RF: '9', DH: 'D', EH: 'E' };
+const ROMAN = ['', 'Ⅰ', 'Ⅱ', 'Ⅲ'];
+const dsh = f => String(f || '').replace(/→/g, '-').trim();
+const teamSeq = s => String(s || '').replace(/M/g, 'S');
+const HIT_SEG = { '1B': 1, '2B': 2, '3B': 3, HR: 4 };
+const KBO_SYM = {
+  '1B': ['/', '안타. 홈→1루 선을 긋고 타구 방향 수비 번호. 내야안타는 둥근 표시'], '2B': ['>', '2루타. 1루·2루까지 두 선'], '3B': ['∧', '3루타. 3루까지 세 선'], HR: ['◇', '홈런. 다이아몬드 전체 + 가운데 득점 표시'],
+  BB: ['B', '볼넷'], IBB: ['IB', '고의4구'], HBP: ['HP', '몸에 맞는 볼(사구)'], E: ['E6', '실책 출루. E를 수비 번호 앞에'], FC: ['FC6-4', '야수선택. 송구 순서를 붙임'], CI: ['#2E', '타격방해(포수 실책)'],
+  KWP: ['ꓘW', '낫아웃 폭투 출루(거꾸로 K)'], KPB: ['ꓘP', '낫아웃 포일 출루'], KE: ['ꓘE', '낫아웃 실책 출루'], K: ['K', '삼진(볼카운트 칸 마지막이 ⊖ 헛스윙)'], KL: ['K', '삼진(볼카운트 칸 마지막이 ○ 루킹). 공식 기록법에는 거꾸로 K 루킹 표기가 없음'], KO: ['ꓘ2-3', '낫아웃 상황에서 아웃'],
+  GO: ['6-3', '땅볼 아웃. 송구 순서. 혼자 베이스를 밟으면 3A'], FO: ['F8', '플라이 아웃'], LO: ['L6', '직선타 아웃'], FF: ['f2', '파울 플라이 아웃(소문자 f)'], IFF: ['IF6', '인필드 플라이'],
+  SH: ['1-3 (네모+물결)', '희생번트'], SF: ['F8 (네모)', '희생플라이'], DP: ['6-4 / 4-3', '병살. 주자 칸과 타자 칸에 나눠 적음'], TP: ['5 / 5-4 / 4-3', '삼중살']
+};
+const KBO_RUN = { SB: ['S₂', '도루. 아래 숫자는 그때 타석에 선 타순'], CS: ['CS2-6', '도루 실패'], WP: ['W₂', '폭투 진루. 뒷주자는 (W₂)'], PB: ['P₂', '포일 진루'], BK: ['BK₂', '보크 진루'], PO: ['1-3', '견제사. 송구 순서'], RE: ['E6', '실책 진루'], OA: ['OA', '기타 진루·아웃(공식 기호 없음)'] };
+function kboMain(c) {
+  const f = dsh(c.fld), parts = f ? f.split('-') : [];
+  switch (c.code) {
+    case '1B': case '2B': case '3B': case 'HR': return f;
+    case 'BB': return 'B'; case 'IBB': return 'IB'; case 'HBP': return 'HP';
+    case 'E': return 'E' + f; case 'FC': return 'FC' + f; case 'CI': return '#2E';
+    case 'K': case 'KL': return 'K'; case 'KO': return 'ꓘ' + (f || '2-3'); case 'KWP': return 'ꓘW'; case 'KPB': return 'ꓘP'; case 'KE': return 'ꓘE' + f;
+    case 'GO': return parts.length > 1 ? f : f + 'A';
+    case 'FO': return 'F' + f; case 'LO': return 'L' + f; case 'FF': return 'f' + f; case 'IFF': return 'IF' + f; case 'SF': return 'F' + f; case 'SH': return f;
+    case 'DP': case 'TP': return c.outNo ? (parts.length > 1 ? parts.slice(-2).join('-') : f) : f;
+  }
+  return c.text;
+}
+function kboText(c) {
+  const seg = HIT_SEG[c.code];
+  if (seg) return ['', '/', '>', '∧', '◇'][seg] + dsh(c.fld);
+  if (c.code === 'SF') return '희F' + dsh(c.fld);
+  if (c.code === 'SH') return '희' + dsh(c.fld);
+  return kboMain(c);
+}
+const runSym = code => ({ SB: 'S', CS: 'CS', WP: 'W', PB: 'P', BK: 'BK', PO: '견제', RE: 'E', OA: 'OA' }[code] || code);
+/* 주자 칸 글자: [텍스트, 동그라미 여부, 아래첨자] */
+function advLabel(S, a) {
+  if (a.pa) {
+    if (a.to === 'X') {
+      const pc = S.cells[a.ci] || {}, f = dsh(pc.fld), parts = f ? f.split('-') : [];
+      if ((pc.code === 'DP' || pc.code === 'TP') && parts.length > 1) { const k = Math.max(0, (a.on || 1) - (pc.o0 || 0) - 1); return [parts.slice(k, k + 2).join('-'), false]; }
+      return [f || 'X', false];
+    }
+    if (a.e) return ['(E)', false];
+    return a.rbi && a.to === 4 ? [HANJA[a.bo] || a.bo, true] : ['(' + (HANJA[a.bo] || a.bo) + ')', false];
+  }
+  const f = dsh(a.fld);
+  if (a.to === 'X') return [a.code === 'CS' ? 'CS' + f : a.code === 'PO' ? (f || '견제') : a.code === 'OA' ? 'OA' : runSym(a.code) + f, false];
+  const t = a.code === 'RE' ? 'E' + f : a.code === 'OA' ? 'OA' : runSym(a.code), sub = ['SB', 'WP', 'PB', 'BK'].includes(a.code) ? String(a.bo) : '';
+  return a.trail && a.code !== 'SB' ? ['(' + t, false, sub, ')'] : [t, false, sub];
+}
+/* 이미지 저장(html2canvas)에서도 그대로 보이도록 SVG 스타일을 속성으로 넣음 */
+const KATTR = { kl: 'stroke="currentColor" stroke-opacity=".25" stroke-width="1"', kd: 'fill="none" stroke="currentColor" stroke-opacity=".4" stroke-width="1"', kh: 'stroke="currentColor" stroke-width="2.6" stroke-linecap="round"',
+  ks: 'fill="none" stroke="currentColor" stroke-width="1.3"', ko: 'fill="none" stroke="currentColor" stroke-width="1.3"', kr: 'fill="none" stroke="currentColor" stroke-width="1.6"', kt: 'stroke="currentColor" stroke-width="1.3"', ki: 'fill="none" stroke="currentColor" stroke-width="1.6"',
+  kx: 'stroke="currentColor" stroke-width="1.6"', kw: 'fill="none" stroke="#d9534f" stroke-width="1.6"', ka: 'font-size="12.5" font-weight="800" fill="currentColor"', kq: 'font-size="10" font-weight="700" fill="currentColor"',
+  kr2: 'font-size="7.5" font-weight="700" fill="currentColor"', ksub: 'font-size="7"', kn: 'font-size="15" font-weight="700" fill="currentColor"' };
+const kInline = s => s.replace(/class="(k[a-z0-9]+)"/g, (m, k) => KATTR[k] || m);
+/* 볼카운트 칸 기호 */
+function ballMarks(c) {
+  const out = [];
+  if (c.tr) for (const ch of c.seq || '') out.push(ch === 'B' ? 'b' : ch === 'F' ? 'f' : ch === 'M' ? 'm' : 's');
+  const d = BS.BY[c.code] || {};
+  if (['K', 'KO', 'KWP', 'KPB', 'KE'].includes(c.code)) out.push('m');
+  else if (c.code === 'KL') out.push('s');
+  else if (c.code === 'BB') { if (c.tr) out.push('b'); }
+  else if (!['IBB', 'HBP', 'CI'].includes(c.code) && !d.so) out.push('t');
+  return out;
+}
+const SV = (x, y, t, o) => '<text x="' + x + '" y="' + y + '"' + (o || '') + '>' + esc(t) + '</text>';
+const QA = [[97, 80, 'end'], [97, 13, 'end'], [16, 13, 'start'], [16, 80, 'start']];
+const DIA = [[56, 67], [80, 43], [56, 19], [32, 43]];
+function kboCell(S, c, opt) {
+  opt = opt || {};
+  let s = '<svg viewBox="0 0 100 84" width="100" height="84" class="kc" aria-hidden="true" font-family="Pretendard, -apple-system, \'Apple SD Gothic Neo\', \'Noto Sans KR\', \'Malgun Gothic\', sans-serif">';
+  s += '<line x1="13" y1="0" x2="13" y2="84" class="kl"/><path d="M56 67L80 43L56 19L32 43Z" class="kd"/>';
+  if (opt.end) s += '<line x1="40" y1="62" x2="62" y2="24" class="kx"/><line x1="50" y1="62" x2="72" y2="24" class="kx"/>';
+  if (opt.wave) s += '<path d="M0 2' + Array.from({ length: 10 }, (_, i) => 'q2.5 ' + (i % 2 ? 3 : -3) + ' 5 0').join('') + '" class="kw"/>';
+  if (!c) return kInline(s + '</svg>');
+  // 볼카운트
+  const bm = ballMarks(c), st = Math.min(8, 76 / Math.max(1, bm.length + (c.pmk || []).length));
+  let y = 6;
+  const mk = new Set(c.pmk || []);
+  bm.forEach((m, i) => {
+    if (mk.has(i) && i < (c.seq || '').length) { s += '<line x1="2" x2="11" y1="' + (y - 1) + '" y2="' + (y - 1) + '" class="kt"/>'; y += st * 0.6; }
+    const cx = 6.5;
+    if (m === 's') s += '<circle cx="' + cx + '" cy="' + y + '" r="2.6" class="ks"/>';
+    else if (m === 'm') s += '<circle cx="' + cx + '" cy="' + y + '" r="2.6" class="ks"/><line x1="1.5" x2="11.5" y1="' + y + '" y2="' + y + '" class="kt"/>';
+    else if (m === 'f') s += '<path d="M' + cx + ' ' + (y - 2.8) + 'L' + (cx + 3) + ' ' + (y + 2.4) + 'L' + (cx - 3) + ' ' + (y + 2.4) + 'Z" class="ks"/>';
+    else if (m === 'b') s += '<line x1="' + (cx - 2.6) + '" y1="' + (y - 2.6) + '" x2="' + (cx + 2.6) + '" y2="' + (y + 2.6) + '" class="kt"/>';
+    else if (m === 't') s += '<ellipse cx="' + cx + '" cy="' + y + '" rx="2.2" ry="3" class="ks"/><line x1="' + (cx - 2.2) + '" x2="' + (cx + 2.2) + '" y1="' + y + '" y2="' + y + '" class="kt"/>';
+    y += st;
+  });
+  // 안타 선
+  const seg = HIT_SEG[c.code] || 0;
+  for (let i = 0; i < seg; i++) { const [x1, y1] = DIA[i], [x2, y2] = DIA[(i + 1) % 4]; s += '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" class="kh"/>'; }
+  if (c.code === '1B' && /^[1-6]$/.test(dsh(c.fld))) s += '<path d="M63 63q9 9 16 -4" class="ki"/>';
+  // 타자 결과(a칸)
+  const main = kboMain(c), Q = {};
+  const put = (q, item) => { (Q[q] = Q[q] || []).push(item); };
+  put(0, [main, false, '', '', c.code === 'SF' ? 'box' : c.code === 'SH' ? 'bunt' : '']);
+  if (c.reach && c.reach < 4 && c.reach > Math.max(1, seg)) put(c.reach - 1, [c.be ? '→E' : '→', false]);
+  // 이후 주루
+  const adv = c.adv || [];
+  adv.forEach(a => { if (a.void) return; const lb = advLabel(S, a); if (a.to === 'X') put(a.fr || 1, lb); else put(a.to - 1, lb); });
+  Object.keys(Q).forEach(q => {
+    const [x, yy, anc] = QA[q], items = Q[q];
+    let tx = '';
+    items.forEach((it, i) => {
+      const [t, circ, sub, close, box] = it;
+      if (i) tx += '<tspan> </tspan>';
+      tx += '<tspan>' + esc(t) + '</tspan>' + (sub ? '<tspan class="ksub" dy="2.5">' + esc(sub) + '</tspan><tspan dy="-2.5"></tspan>' : '') + (close ? '<tspan>' + close + '</tspan>' : '');
+      if (circ) s += '<circle cx="' + (anc === 'end' ? x - 5 : x + 5) + '" cy="' + (yy - 4) + '" r="6.4" class="ko"/>';
+      if (box) s += '<rect x="' + (x - 6.6 * t.length - 4) + '" y="' + (yy - 11) + '" width="' + (6.6 * t.length + 6) + '" height="14" class="ko"/>' + (box === 'bunt' ? '<path d="M' + (x - 6.6 * t.length - 4) + ' ' + (yy + 3) + Array.from({ length: Math.ceil(t.length * 1.4) + 1 }, (_, i) => 'q2.4 ' + (i % 2 ? 2 : -2) + ' 4.8 0').join('') + '" class="ko"/>' : '');
+    });
+    s += '<text x="' + x + '" y="' + yy + '" text-anchor="' + anc + '" class="' + (q === '0' ? 'ka' : 'kq') + '">' + tx + '</text>';
+  });
+  // 가운데: 아웃 · 득점 · 잔루
+  if (c.scored) s += '<circle cx="56" cy="43" r="8" class="kr"/>' + (c.er ? '<line x1="50.5" y1="48.5" x2="61.5" y2="37.5" class="kt"/>' : '');
+  else if (c.outNo) s += SV(56, 49, ROMAN[c.outNo] || c.outNo, ' text-anchor="middle" class="kn"');
+  else if (c.lob) s += SV(56, 48, 'ℓ', ' text-anchor="middle" class="kn"');
+  // 대주자 Ⓡ
+  if (c.pr) { const b = c.pr.at ? (adv[c.pr.at - 1] || {}).to : c.reach; if (b >= 1 && b <= 3) { const [vx, vy] = DIA[b], ox = b === 1 ? 9 : b === 3 ? -9 : 0, oy = b === 2 ? -9 : -7; s += '<circle cx="' + (vx + ox) + '" cy="' + (vy + oy) + '" r="5" class="ko"/>' + SV(vx + ox, vy + oy + 3, 'R', ' text-anchor="middle" class="kr2"'); } }
+  return kInline(s + '</svg>');
+}
+function kboSheet(t, opt) {
+  opt = opt || {};
+  const f = 1 - t, n = S.slots[t].length, live = !S.over && S.half === t && !exporting;
+  let C = S.maxCol[t] != null ? S.maxCol[t] : 0;
+  const nxCol = live ? (S.grid[t + ':' + curSlot() + ':' + S.col[t]] != null ? S.col[t] + 1 : S.col[t]) : -1;
+  C = Math.max(C, nxCol, 1);
+  const innOf = k => S.colInn[t][k] || (k > 1 ? innOf(k - 1) : 1);
+  const cells = S.cells.filter(c => c.t === t), at = {};
+  cells.forEach(c => at[c.s + ':' + c.col] = c);
+  // 이닝 끝 표시 위치
+  const endAt = {};
+  cells.filter(c => c.end).forEach(c => { const ns = (c.s + 1) % n; if (!at[ns + ':' + c.col]) endAt[ns + ':' + c.col] = 1; });
+  // 투수 교체: 새 투수가 처음 상대한 타자 칸
+  const wave = {}; let prevP = null;
+  cells.forEach(c => { const p = (S.seg[t][c.seg] || {}).p; if (prevP != null && p !== prevP) wave[c.id] = 1; prevP = p; });
+  let h = '<table class="kbo"><thead><tr><th>위치</th><th class="l">선수</th><th>타순</th>';
+  for (let k = 1; k <= C; k++) h += '<th>' + innOf(k) + '회' + (k > 1 && innOf(k) === innOf(k - 1) ? '<small> 일순</small>' : '') + '</th>';
+  h += '<th>타수</th><th>득점</th><th>안타</th><th>타점</th><th>4사구</th><th>삼진</th></tr></thead><tbody>';
+  for (let s = 0; s < n; s++) {
+    const a = S.slots[t][s], bs = S.batKeys.map(k => S.bat[k]).filter(b => b.t === t && b.s === s), sum = k => bs.reduce((x, b) => x + (b[k] || 0), 0);
+    const code = p => p.kind === 'PH' ? 'H' : p.kind === 'PR' ? 'R' : (POSNUM[p.pos] || p.pos || '');
+    h += '<tr><td class="kp">' + a.map(p => '<div>' + esc(code(p)) + '</div>').join('') + '</td><td class="nm kn2">' + a.map((p, i) => '<div' + (i ? ' class="ksb"' : '') + '>' + esc(BS.pLabel(p)) + (i && p.inn ? '<small> ' + p.inn + '회</small>' : '') + '</div>').join('') + '</td><td class="ko2">' + (s + 1) + '</td>';
+    for (let k = 1; k <= C; k++) {
+      const c = at[s + ':' + k], first = c && c.pi > 0 && !cells.some(x => x.s === s && x.pi === c.pi && x.id < c.id);
+      h += '<td class="kcell' + (c ? '' : ' em') + (first ? ' ksub1' : '') + (live && s === curSlot() && k === nxCol ? ' nx' : '') + '"' + (c ? ' data-cell="' + c.id + '"' : '') + '>' + kboCell(S, c, { end: endAt[s + ':' + k], wave: c && wave[c.id] }) + '</td>';
+    }
+    h += '<td class="kt2">' + sum('AB') + '</td><td class="kt2">' + sum('R') + '</td><td class="kt2">' + sum('H') + '</td><td class="kt2">' + sum('RBI') + '</td><td class="kt2">' + (sum('BB') + sum('HBP')) + '</td><td class="kt2">' + sum('SO') + '</td></tr>';
+  }
+  // 이닝별 득점·안타·실책·잔루
+  const firstCol = {}; for (let k = 1; k <= C; k++) if (firstCol[innOf(k)] == null) firstCol[innOf(k)] = k;
+  const per = (fn) => { let r = ''; for (let k = 1; k <= C; k++) r += '<td>' + (firstCol[innOf(k)] === k ? fn(innOf(k)) : '') + '</td>'; return r; };
+  const inn = i => cells.filter(c => c.inn === i);
+  const errs = i => inn(i).reduce((x, c) => x + ((BS.BY[c.code] || {}).e ? 1 : 0) + (c.be ? 1 : 0) + (c.adv || []).filter(a => a.e || a.code === 'RE').length, 0);
+  const played = i => inn(i).length > 0;
+  h += '</tbody><tfoot>' + [['득점', i => played(i) ? S.runs[t][i - 1] || 0 : ''], ['안타', i => played(i) ? inn(i).filter(c => (BS.BY[c.code] || {}).h).length : ''], ['실책', i => played(i) ? errs(i) : ''], ['잔루', i => played(i) ? inn(i).filter(c => c.lob).length : '']]
+    .map(([l, fn]) => '<tr><th colspan="3" class="l">' + l + '</th>' + per(fn) + '<td colspan="6"></td></tr>').join('') + '</tfoot></table>';
+  // 이 팀을 상대한 투수
+  const pr = S.pit[f].map((p, i) => {
+    const cs = cells.filter(c => (S.seg[t][c.seg] || {}).p === i);
+    return { p, i, AB: cs.filter(c => (BS.BY[c.code] || {}).ab).length, SAC: cs.filter(c => (BS.BY[c.code] || {}).sac).length };
+  }).filter(x => x.p.BF || x.p.NP);
+  if (pr.length) h += '<table class="ps kpit"><thead><tr><th class="l">투수</th><th>투구 횟수</th><th>타자</th><th>타수</th><th>투구수</th><th>피안타</th><th>피홈런</th><th>희생타</th><th>4구</th><th>사구</th><th>삼진</th><th>실점</th><th>자책</th></tr></thead><tbody>' +
+    pr.map(({ p, i, AB, SAC }) => '<tr><td class="l">' + esc(BS.pLabel(p)) + (i ? ' <small>구원</small>' : ' <small>선발</small>') + '</td><td>' + ipKBO(p.outs) + '</td><td>' + p.BF + '</td><td>' + AB + '</td><td>' + (BS.tracked(G, t) ? p.NP : '-') + '</td><td>' + p.H + '</td><td>' + p.HR + '</td><td>' + SAC + '</td><td>' + p.BB + '</td><td>' + p.HBP + '</td><td>' + p.SO + '</td><td>' + p.R + '</td><td>' + erOf(G, f, i, p) + '</td></tr>').join('') + '</tbody></table>';
+  return '<div class="kbowrap">' + h + '</div>';
+}
+const ipKBO = o => { const w = Math.floor(o / 3), r = o % 3; return (w || !r ? w : '') + (r ? (w ? ' ' : '') + r + '/3' : ''); };
+/* 용어집용 예시 칸 */
+function kboSamples() {
+  const fake = (o) => Object.assign({ adv: [], seq: '', tr: true, pmk: [] }, o);
+  const ex = [
+    [fake({ code: '1B', fld: '9', seq: 'SB', adv: [{ to: 2, pa: 1, bo: 2, fr: 1 }, { to: 4, pa: 1, bo: 4, rbi: 1, fr: 2 }], scored: true, er: true }), '우전 안타 → 2번 타자 때 2루(二) → 4번 타자 안타로 득점(타점이면 동그라미 四), 자책점(⊘)'],
+    [fake({ code: '2B', fld: '78', seq: 'BMF' }), '좌중간 2루타. 볼카운트 칸: 볼(＼)·헛스윙(⊖)·파울(△)·타격(θ)'],
+    [fake({ code: 'GO', fld: '6-3', seq: 'S', outNo: 1 }), '유격수 땅볼, 1루 송구 아웃. 가운데 Ⅰ = 이 이닝 첫 번째 아웃'],
+    [fake({ code: 'FO', fld: '8', outNo: 2 }), '중견수 플라이 아웃(투아웃)'],
+    [fake({ code: 'K', seq: 'SFB', outNo: 3 }), '헛스윙 삼진(마지막 ⊖)으로 쓰리아웃'],
+    [fake({ code: 'BB', seq: 'BBSB', adv: [{ to: 2, code: 'SB', bo: 5, fr: 1 }, { to: 'X', code: 'CS', fld: '2-5', fr: 2, on: 1 }], outNo: 1 }), '볼넷 → 5번 타자 때 도루(S₅) → 3루 도루 실패(CS2-5)'],
+    [fake({ code: 'SF', fld: '9', seq: 'B', outNo: 2 }), '우익수 희생플라이(네모)'],
+    [fake({ code: 'E', fld: '6', seq: '', lob: 1 }), '유격수 실책 출루, 잔루(ℓ)']
+  ];
+  return '<div class="ksmp">' + ex.map(([c, t]) => '<figure><div class="kcell solo">' + kboCell(S || { cells: [] }, c) + '</div><figcaption>' + esc(t) + '</figcaption></figure>').join('') + '</div>';
+}
 
 /* ---------- 누적 기록 ---------- */
 const SF_KEY = 'bsk-stats-filter';

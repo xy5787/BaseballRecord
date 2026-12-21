@@ -110,11 +110,11 @@ td.l,th.l{text-align:left}
 #now b{font-size:18px}
 #now .seq{font-size:24px;font-weight:700;letter-spacing:3px;margin-top:2px;min-height:32px}
 #now .seq em{font-style:normal;font-size:14px;color:var(--mute);letter-spacing:0;margin-left:8px}
-.pitch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.pitch{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}
 .pitch button{min-height:64px;border-radius:12px;border:1px solid var(--line);background:var(--soft);display:flex;flex-direction:column;align-items:center;justify-content:center}
 .pitch button b{font-size:26px;line-height:1}
 .pitch button span{font-size:13px;color:var(--mute)}
-.pitch button[data-p=S] b{color:var(--red)}
+.pitch button[data-p=S] b,.pitch button[data-p=M] b{color:var(--red)}
 .pitch button[data-p=B] b{color:var(--field)}
 .grp{margin-top:12px}
 .grp h3{margin:0 0 6px;font-size:13px;color:var(--mute)}
@@ -205,13 +205,14 @@ td.l,th.l{text-align:left}
     <div id="lockNote" class="banner" hidden></div>
     <div class="recgrid">
       <div id="sheetCol">
-        <div class="sheetbar"><div class="tg" id="sheetTab"></div><span id="liveTag"></span></div>
+        <div class="sheetbar"><div class="tg" id="sheetTab"></div><div id="noteBox"></div><span id="liveTag"></span></div>
         <div class="sheetbox" id="liveSheet"></div>
       </div>
       <div class="dock">
         <div id="now"></div>
         <div class="pitch" id="pitchRow">
           <button data-p="S"><b>S</b><span>스트라이크</span></button>
+          <button data-p="M"><b>S헛</b><span>헛스윙 스트라이크</span></button>
           <button data-p="B"><b>B</b><span>볼</span></button>
           <button data-p="F"><b>F</b><span>파울</span></button>
         </div>
@@ -280,6 +281,10 @@ td.l,th.l{text-align:left}
 <section class="view" id="v-gloss">
   <h2>기록 용어집</h2>
   <p class="small">버튼마다 기호와 이름이 함께 적혀 있고, 여기 표가 기록 매뉴얼 역할을 합니다. 팀 매뉴얼과 기호가 다르면 engine.js의 표만 바꾸면 됩니다.</p>
+  <div class="row" style="margin:8px 0"><span class="small">기록지 표기</span><div id="glNote"></div></div>
+  <h3>KBO 공식 기록지 칸 읽는 법</h3>
+  <p class="small">칸 왼쪽 좁은 줄은 볼카운트(○ 루킹 스트라이크 · ⊖ 헛스윙 · △ 파울 · ＼ 볼 · θ 타격), 다이아몬드 둘레의 네 구역은 a(홈→1루, 오른쪽 아래) · b(1→2루, 오른쪽 위) · c(2→3루, 왼쪽 위) · d(3루→홈, 왼쪽 아래)입니다. 주자가 다음 타자 덕분에 나아가면 그 타자의 타순을 한자로 적고, 타점이 된 득점은 동그라미를 씌웁니다. 가운데에는 아웃 순서(Ⅰ Ⅱ Ⅲ), 득점(⊘ 자책 · ○ 비자책), 잔루(ℓ)가 들어갑니다. 이닝이 끝나면 다음 타자 칸에 //, 투수가 바뀌면 칸 위에 물결선을 긋습니다.</p>
+  <div id="kboEx"></div>
   <h3>수비 번호</h3>
   <div class="posg" id="posg"></div>
   <h3>타자 결과</h3>
@@ -424,6 +429,36 @@ form.ng .ck input{min-height:auto;width:20px;height:20px}
 .rofill{margin-top:12px}.rofill summary{cursor:pointer;font-weight:700;min-height:36px;display:flex;align-items:center;gap:6px}
 #luRo button small{color:var(--mute);font-weight:400}
 #luRo button{min-height:40px}
+
+.sheetbar #noteBox .tg button{min-height:36px;padding:4px 12px;font-size:14px}
+.notetg button{white-space:nowrap}
+.kbowrap{display:inline-block;min-width:100%}
+table.kbo{border-collapse:collapse;background:var(--card);font-size:13px}
+table.kbo th,table.kbo td{border:1px solid var(--line);padding:0}
+table.kbo thead th{background:var(--soft);padding:4px 6px;font-size:12px;white-space:nowrap;position:sticky;top:0;z-index:2}
+table.kbo thead th small{color:var(--mute);font-weight:400}
+table.kbo td.kp{width:24px;text-align:center;font-weight:700;color:var(--field)}
+table.kbo td.kp div,table.kbo td.kn2 div{min-height:20px;display:flex;align-items:center;justify-content:center;padding:0 4px}
+table.kbo td.kn2{min-width:84px;background:var(--card);position:sticky;left:0;z-index:1}
+table.kbo td.kn2 div{justify-content:flex-start;white-space:nowrap;font-weight:600}
+table.kbo td.kn2 div.ksb{color:var(--warn);border-top:1px dashed var(--line);font-weight:600}
+table.kbo td.kn2 small{color:var(--mute);font-weight:400}
+table.kbo td.ko2{width:26px;text-align:center;font-weight:700}
+table.kbo td.kcell{width:100px;min-width:100px;height:84px;vertical-align:top;background:var(--card)}
+table.kbo td.kcell.em{background:var(--card)}
+table.kbo td.kcell.ksub1{box-shadow:inset 4px 0 0 var(--warn)}
+table.kbo td.kcell.nx{box-shadow:inset 0 0 0 3px var(--field)}
+table.kbo td.kt2{width:34px;text-align:center}
+table.kbo tfoot th{font-size:12px;padding:3px 6px;background:var(--soft)}
+table.kbo tfoot td{text-align:center;font-size:12px;padding:3px}
+.kc{display:block;width:100%;height:auto;color:var(--ink)}
+.kc text{font-family:inherit}
+.kpit{margin-top:10px;min-width:0}
+.xpbox table.kbo td.kn2,.xpbox table.kbo thead th{position:static}
+.ksmp{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin:8px 0 4px}
+.ksmp figure{margin:0;display:flex;gap:8px;align-items:flex-start}
+.ksmp .kcell.solo{width:100px;flex:none;border:1px solid var(--line);border-radius:4px;background:var(--card)}
+.ksmp figcaption{font-size:12.5px;color:var(--mute);line-height:1.4}
 .lnk{border:0;background:none;padding:6px 0;min-height:36px;font-weight:700;color:var(--field);text-decoration:underline;text-underline-offset:3px;text-align:left}
 .xpbox .spchart{border:0;padding:0}.xpbox .splg{font-size:15px}
 </style>
@@ -545,7 +580,7 @@ form.ng .ck input{min-height:auto;width:20px;height:20px}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script>window.APP_VERSION = 'v21';</script>
+<script>window.APP_VERSION = 'v22';</script>
 <script src="firebase-config.js"></script>
 <script src="engine.js"></script>
 <script src="app.js"></script>

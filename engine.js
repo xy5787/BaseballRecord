@@ -103,10 +103,11 @@ function total(a) { return a.reduce((x, y) => x + (y || 0), 0); }
 function endHalf(S) {
   const t = S.half;
   S.lob[t] += [1, 2, 3].filter(b => S.bases[b]).length;
+  [1, 2, 3].forEach(b => { const r = S.bases[b]; if (r && S.cells[r.cell]) S.cells[r.cell].lob = b; });
   if (S.lastCell[t] != null) S.cells[S.lastCell[t]].end = true;
   S.hEnd[S.hz] = total(S.runs[t]); S.hz++;
   S.log.push({ kind: 'half', text: halfLabel(S.inning, S.half) + ' 종료 · 잔루 ' + [1, 2, 3].filter(b => S.bases[b]).length });
-  S.bases = [null, null, null, null]; S.outs = 0; S.count = { b: 0, s: 0 }; S.halfPA = 0; S.pseq = ''; S.xo = 0; S.xoAt = {};
+  S.bases = [null, null, null, null]; S.outs = 0; S.count = { b: 0, s: 0 }; S.halfPA = 0; S.pseq = ''; S.pmk = []; S.xo = 0; S.xoAt = {};
   if (S.half === 0) S.half = 1; else { S.half = 0; S.inning++; }
   newSeg(S);
   const n = S.half;
@@ -126,7 +127,8 @@ function chargeRun(S, f, r, effTeam) {
   const idx = r.resp != null ? r.resp : S.pc[f], P = S.pit[f][idx];
   P.R++;
   const eff = idx === S.pc[f] ? effTeam - (S.xoAt[idx] || 0) : effTeam;
-  if (r.earned !== false && !r.aided && eff < 3) P.ER++;
+  if (r.earned !== false && !r.aided && eff < 3) { P.ER++; return true; }
+  return false;
 }
 
 function moveText(from, to) {
@@ -148,7 +150,7 @@ function applyPA(S, ev, game, idx) {
   const p = cur(S, t, s);
   const pk = t + ':' + s; S.paN[pk] = (S.paN[pk] || 0) + 1;
   const tr = tracked(game, t), last = ev.code === 'IBB' ? '' : (['BB', 'HBP'].includes(ev.code) ? 'B' : 'S');
-  const cell = { id: S.cells.length, t, s, col, pa: S.paN[pk], inn: S.inning, code: ev.code, text: notation(ev.code, ev.fld), adv: [], scored: false, outNo: 0, reach: 0, memo: ev.memo || '', ev: idx, who: pLabel(p), pi: S.slots[t][s].length - 1, rbi: ev.rbi || 0, seq: S.pseq, last: tr ? last : '', seg: S.seg[t].length - 1, o0: S.outs, bs: (S.bases[1] ? 1 : 0) | (S.bases[2] ? 2 : 0) | (S.bases[3] ? 4 : 0), r0: total(S.runs[t]), hz: S.hz, pp: S.pc[f], tr };
+  const cell = { id: S.cells.length, t, s, col, pa: S.paN[pk], inn: S.inning, code: ev.code, text: notation(ev.code, ev.fld), adv: [], scored: false, outNo: 0, reach: 0, memo: ev.memo || '', ev: idx, who: pLabel(p), pi: S.slots[t][s].length - 1, rbi: ev.rbi || 0, seq: S.pseq, last: tr ? last : '', seg: S.seg[t].length - 1, o0: S.outs, bs: (S.bases[1] ? 1 : 0) | (S.bases[2] ? 2 : 0) | (S.bases[3] ? 4 : 0), r0: total(S.runs[t]), hz: S.hz, pp: S.pc[f], tr, pmk: S.pmk || [], fld: ev.fld || '', be: !!(ev.me || {})[0] };
   const SG = curSeg(S); SG.cells.push(cell.id);
   if (tr && last) pitch(S, last);
   if (d.h) SG.H++; if (d.so) SG.K++; if (['BB', 'IBB', 'HBP'].includes(ev.code)) { SG.BB++; S.bb4[t]++; }
@@ -165,17 +167,17 @@ function applyPA(S, ev, game, idx) {
   if (d.e) S.errs[f]++;
   const label = String(s + 1), mv = ev.mv || {}, me = ev.me || {};
   const old = S.bases.slice(); S.bases = [null, null, null, null];
-  const noRun = !!ev.noRun, parts = [], eff0 = S.outs + S.xo, inhOut = [];
+  const noRun = !!ev.noRun, parts = [], eff0 = S.outs + S.xo, inhOut = [], sc = [];
   const doRunner = b => {
     const r = old[b]; if (!r) return;
     const to = mv[b] != null ? mv[b] : b, rc = S.cells[r.cell];
     const tag = label + (me[b] ? 'E' : '');
     if (me[b]) { S.errs[f]++; r.aided = true; }
-    if (to === 'X') { S.outs++; rc.outNo = S.outs; rc.adv.push({ to: 'X', by: tag }); P.outs++; if (r.resp != null && r.resp !== S.pc[f]) inhOut.push(r); }
+    if (to === 'X') { S.outs++; rc.outNo = S.outs; rc.adv.push({ to: 'X', by: tag, fr: b, bo: s + 1, pa: 1, ci: cell.id, on: S.outs, e: !!me[b] }); P.outs++; if (r.resp != null && r.resp !== S.pc[f]) inhOut.push(r); }
     else if (to === 4) {
-      const a = { to: 4, by: tag }; rc.adv.push(a);
-      if (noRun) a.void = true; else { rc.scored = true; addRun(S, t); getBat(S, r.t, r.s).R++; chargeRun(S, f, r, eff0); }
-    } else { if (to !== b) rc.adv.push({ to, by: tag }); S.bases[to] = r; }
+      const a = { to: 4, by: tag, fr: b, bo: s + 1, pa: 1, ci: cell.id, e: !!me[b] }; rc.adv.push(a);
+      if (noRun) a.void = true; else { rc.scored = true; addRun(S, t); getBat(S, r.t, r.s).R++; a.er = rc.er = chargeRun(S, f, r, eff0); sc.push(a); }
+    } else { if (to !== b) rc.adv.push({ to, by: tag, fr: b, bo: s + 1, pa: 1, ci: cell.id, e: !!me[b] }); S.bases[to] = r; }
     const m = moveText(b, to); if (m) parts.push(m + (me[b] ? '(실책)' : ''));
   };
   const doBatter = () => {
@@ -186,7 +188,7 @@ function applyPA(S, ev, game, idx) {
       cell.reach = to;
       const br = { t, s, cell: cell.id, resp: S.pc[f], earned: !UNEARNED_REACH.includes(ev.code), aided: !!me[0] };
       if (inhOut.length) br.resp = inhOut[0].resp; // 이전 투수 주자가 아웃되고 타자가 살면 책임 승계
-      if (to === 4) { if (noRun) cell.void = true; else { cell.scored = true; addRun(S, t); B.R++; chargeRun(S, f, br, eff0); } }
+      if (to === 4) { if (noRun) cell.void = true; else { cell.scored = true; addRun(S, t); B.R++; cell.er = chargeRun(S, f, br, eff0); sc.push(cell); } }
       else S.bases[to] = br;
     }
     if (to !== d.b && !(to === 'X' && d.b === 0)) { const m = moveText(0, to); if (m) parts.push(m + (me[0] ? '(실책)' : '')); }
@@ -194,10 +196,11 @@ function applyPA(S, ev, game, idx) {
   if (FLY_FIRST.includes(ev.code)) { doBatter(); [3, 2, 1].forEach(doRunner); }
   else { [3, 2, 1].forEach(doRunner); doBatter(); }
   const rbi = noRun ? 0 : (ev.rbi || 0); B.RBI += rbi; cell.rbi = rbi;
+  sc.forEach((x, i) => { if (i < rbi) x.rbi = true; });
   if (XOUT.includes(ev.code)) S.xo++;
   if (ev.code === 'HR') cell.text = (1 + [1, 2, 3].filter(b => old[b] && (mv[b] == null ? b : mv[b]) === 4).length) + cell.text;
   S.next[t] = (s + 1) % n;
-  S.count = { b: 0, s: 0 }; S.halfPA++; S.pseq = '';
+  S.count = { b: 0, s: 0 }; S.halfPA++; S.pseq = ''; S.pmk = [];
   let text = (p.name === label + '번' ? label + '번 타자' : label + '번 ' + pLabel(p)) + ' · ' + d.ko;
   if (parts.length) text += ' · ' + parts.join(', ');
   if (rbi) text += ' · ' + rbi + '타점';
@@ -209,17 +212,21 @@ function applyPA(S, ev, game, idx) {
 function applyRun(S, ev, game, idx) {
   const t = S.half, f = 1 - t, d = RBY[ev.code], mv = ev.mv || {}, P = curP(S, f), nt = runNotation(ev.code, ev.fld);
   const old = S.bases.slice(); S.bases = [null, null, null, null];
-  const parts = [], eff0 = S.outs + S.xo;
+  const parts = [], eff0 = S.outs + S.xo, bo = S.next[t] + 1;
+  let lead = true;
   if (d.e) S.errs[f]++;
   [3, 2, 1].forEach(b => {
     const r = old[b]; if (!r) return;
     const to = mv[b] != null ? mv[b] : b, rc = S.cells[r.cell];
     if (to !== b && to !== 'X' && (ev.code === 'RE' || ev.code === 'PB')) r.aided = true;
-    if (to === 'X') { S.outs++; rc.outNo = S.outs; rc.adv.push({ to: 'X', by: nt, code: ev.code }); P.outs++; if (ev.code === 'CS') getBat(S, r.t, r.s).CS++; }
-    else if (to === 4) { rc.adv.push({ to: 4, by: nt, code: ev.code }); rc.scored = true; addRun(S, t); getBat(S, r.t, r.s).R++; chargeRun(S, f, r, eff0); if (ev.code === 'SB') getBat(S, r.t, r.s).SB++; }
-    else { if (to !== b) { rc.adv.push({ to, by: nt, code: ev.code }); if (ev.code === 'SB') getBat(S, r.t, r.s).SB++; } S.bases[to] = r; }
+    const base = { by: nt, code: ev.code, fr: b, bo, fld: ev.fld || '', trail: !lead, pi: S.pseq.length };
+    if (to !== b) lead = false;
+    if (to === 'X') { S.outs++; rc.outNo = S.outs; rc.adv.push(Object.assign(base, { to: 'X', on: S.outs })); P.outs++; if (ev.code === 'CS') getBat(S, r.t, r.s).CS++; }
+    else if (to === 4) { const a = Object.assign(base, { to: 4 }); rc.adv.push(a); rc.scored = true; addRun(S, t); getBat(S, r.t, r.s).R++; a.er = rc.er = chargeRun(S, f, r, eff0); if (ev.code === 'SB') getBat(S, r.t, r.s).SB++; }
+    else { if (to !== b) { rc.adv.push(Object.assign(base, { to })); if (ev.code === 'SB') getBat(S, r.t, r.s).SB++; } S.bases[to] = r; }
     const m = moveText(b, to); if (m) parts.push(m);
   });
+  S.pmk = (S.pmk || []).concat([S.pseq.length]);
   S.log.push({ kind: 'run', i: idx, half: halfLabel(S.inning, t), sym: nt, text: d.ko + (parts.length ? ' · ' + parts.join(', ') : ''), memo: ev.memo || '', outs: Math.min(S.outs, 3) });
   if (S.outs >= 3) endHalf(S);
 }
@@ -230,7 +237,7 @@ function applyEvent(S, ev, game, idx) {
     case 'run': applyRun(S, ev, game, idx); break;
     case 'p': {
       if (ev.k === 'B') S.count.b = Math.min(4, S.count.b + 1);
-      else if (ev.k === 'S') S.count.s = Math.min(3, S.count.s + 1);
+      else if (ev.k === 'S' || ev.k === 'M') S.count.s = Math.min(3, S.count.s + 1);
       else if (ev.k === 'F' && S.count.s < 2) S.count.s++;
       S.pseq += ev.k;
       pitch(S, ev.k === 'B' ? 'B' : 'S');
