@@ -1077,6 +1077,55 @@ function renderSpray(list, boxId, fixed) {
   };
 }
 
+/* ---------- 타순별 성적 ---------- */
+function orderSplit(list, name) {
+  const by = {};
+  list.forEach(g => {
+    const S = BS.replay(g), us = g.us || 0;
+    const seen = new Set();
+    S.batKeys.map(k => S.bat[k]).filter(b => b.t === us && b.name === name).forEach(b => {
+      const o = by[b.s] || (by[b.s] = { s: b.s, name, G: 0, PA: 0, AB: 0, R: 0, H: 0, D: 0, T: 0, HR: 0, RBI: 0, BB: 0, HBP: 0, SO: 0, SB: 0, CS: 0, SAC: 0, SF: 0 });
+      if (!seen.has(b.s)) { o.G++; seen.add(b.s); }
+      Object.keys(o).forEach(k => { if (!['s', 'name', 'G'].includes(k)) o[k] += b[k] || 0; });
+    });
+  });
+  return Object.values(by).filter(o => o.PA).sort((x, y) => x.s - y.s);
+}
+const OS_M = [['AVG', '타율', 'var(--s1)'], ['OBP', '출루율', 'var(--s2)'], ['SLG', '장타율', 'var(--s3)'], ['OPS', 'OPS', 'var(--s4)']];
+let osRows = [], osRO = null;
+function drawOrderSplit() {
+  const box = $('osChart'); if (!box || !osRows.length) return;
+  const rows = osRows, val = (o, k) => Math.max(0, batVal(o, k));
+  const top = Math.max(1, Math.ceil(Math.max(...rows.map(o => val(o, 'OPS'))) * 4) / 4);
+  const L = 46, Bt = 42, Tp = 20, H = 270, W = Math.max(box.clientWidth || 600, L + 12 + rows.length * 68);
+  const pw = W - L - 12, ph = H - Bt - Tp, gw = pw / rows.length, bw = Math.max(6, Math.min(18, (gw - 18) / 4 - 2));
+  const y = v => Tp + ph - v / top * ph;
+  let svg = '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" class="ossvg" role="img" aria-label="타순별 타율·출루율·장타율·OPS">';
+  for (let t = 0; t <= top + 1e-9; t += 0.25) svg += '<line x1="' + L + '" x2="' + (W - 12) + '" y1="' + y(t) + '" y2="' + y(t) + '" class="osg"/><text x="' + (L - 6) + '" y="' + (y(t) + 4) + '" text-anchor="end" class="ost">' + t.toFixed(3).replace(/^0/, '') + '</text>';
+  rows.forEach((o, i) => {
+    const cx = L + gw * i + gw / 2, x0 = cx - (4 * bw + 3 * 2) / 2;
+    OS_M.forEach(([k, lab, col], j) => {
+      const v = val(o, k), x = x0 + j * (bw + 2), yy = y(v), hgt = Math.max(0, Tp + ph - yy), rr = Math.min(4, hgt, bw / 2), tip = (o.s + 1) + '번 타순 · ' + lab + ' ' + v.toFixed(3).replace(/^0/, '') + ' (' + o.PA + '타석)';
+      svg += '<g class="osb" data-tip="' + esc(tip) + '"><rect x="' + (x - 1) + '" y="' + Tp + '" width="' + (bw + 2) + '" height="' + ph + '" fill="transparent"/>' +
+        (hgt > 0 ? '<path d="M' + x + ' ' + (Tp + ph) + 'V' + (yy + rr) + 'q0 -' + rr + ' ' + rr + ' -' + rr + 'H' + (x + bw - rr) + 'q' + rr + ' 0 ' + rr + ' ' + rr + 'V' + (Tp + ph) + 'Z" fill="' + col + '"/>' : '') + '<title>' + esc(tip) + '</title></g>';
+    });
+    const ops = val(o, 'OPS');
+    svg += '<text x="' + (x0 + 3 * (bw + 2) + bw / 2) + '" y="' + (y(ops) - 6) + '" text-anchor="middle" class="osv">' + ops.toFixed(3).replace(/^0/, '') + '</text>' +
+      '<text x="' + cx + '" y="' + (H - Bt + 18) + '" text-anchor="middle" class="osx">' + (o.s + 1) + '번</text><text x="' + cx + '" y="' + (H - Bt + 34) + '" text-anchor="middle" class="ost">' + o.PA + '타석</text>';
+  });
+  box.innerHTML = svg + '<line x1="' + L + '" x2="' + (W - 12) + '" y1="' + (Tp + ph) + '" y2="' + (Tp + ph) + '" class="osa"/></svg>';
+  box.querySelectorAll('.osb').forEach(g => g.onclick = () => toast(g.dataset.tip));
+}
+function orderSplitHTML(list, name) {
+  osRows = orderSplit(list, name);
+  const rows = osRows;
+  if (!rows.length) return '';
+  const tb = '<div class="scroll"><table class="ps" style="min-width:0"><thead><tr><th>타순</th><th>경기</th><th>타석</th><th>타수</th><th>안타</th><th>홈런</th><th>타점</th><th>4사구</th><th>삼진</th><th>타율</th><th>출루율</th><th>장타율</th><th>OPS</th></tr></thead><tbody>' +
+    rows.map(o => '<tr><td><b>' + (o.s + 1) + '번</b></td><td>' + o.G + '</td><td>' + o.PA + '</td><td>' + o.AB + '</td><td>' + o.H + '</td><td>' + o.HR + '</td><td>' + o.RBI + '</td><td>' + (o.BB + o.HBP) + '</td><td>' + o.SO + '</td>' + OS_M.map(([k]) => '<td>' + batText(o, k) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
+  return '<h3>타순별 성적</h3><div class="oswrap"><div class="oslg">' + OS_M.map(([, lab, col]) => '<span><i style="background:' + col + '"></i>' + lab + '</span>').join('') + '</div><div id="osChart" class="scroll"></div></div>' +
+    (rows.some(o => o.PA < 10) ? '<p class="small">타석이 적은 타순(10타석 미만)은 한두 타석에 따라 숫자가 크게 흔들립니다. 막대 아래 타석 수를 함께 보세요.</p>' : '') + tb;
+}
+
 /* ---------- 선수 개별 기록 ---------- */
 let plName = '';
 function openPlayer(name) { plName = name; show('player'); window.scrollTo(0, 0); }
@@ -1110,6 +1159,7 @@ function renderPlayer() {
   if (p) {
     h += '<h3>투구</h3><div class="kpi">' + k(pitText(p, 'ERA'), '평균자책(7)') + k(pitText(p, 'IP'), '이닝') + k(pitText(p, 'WHIP'), 'WHIP') + k(p.SO, '삼진') + k(p.BB + p.HBP, '4사구') + k(p.H, '피안타') + k(p.R + '/' + pitText(p, 'ER'), '실점/자책') + '</div>';
   }
+  h += orderSplitHTML(list, plName);
   h += '<h3>타구 분포</h3><div id="plSpray"></div>';
   const br = rows.filter(r => r.bat && r.bat.PA);
   if (br.length) h += '<h3>경기별 타격</h3><div class="scroll"><table class="ps" style="min-width:0"><thead><tr><th class="l">날짜</th><th class="l">상대</th><th class="l">대회</th><th>타석</th><th>타수</th><th>안타</th><th>홈런</th><th>타점</th><th>득점</th><th>4사구</th><th>삼진</th><th>도루</th><th class="l">타석 결과</th></tr></thead><tbody>' +
@@ -1119,6 +1169,8 @@ function renderPlayer() {
     pr.map(r => '<tr><td class="l">' + esc(r.g.meta.date) + '</td><td class="l">' + esc(r.g.teams[1 - (r.g.us || 0)].name) + '</td><td>' + ip(r.pit.outs) + '</td><td>' + r.pit.BF + '</td><td>' + (r.pit.NP || '-') + '</td><td>' + r.pit.H + '</td><td>' + (r.pit.BB + r.pit.HBP) + '</td><td>' + r.pit.SO + '</td><td>' + r.pit.R + '</td><td>' + r.pit.ER + '</td><td>' + era7(r.pit.ER, r.pit.outs) + '</td></tr>').join('') + '</tbody></table></div>';
   out.innerHTML = h;
   $('plBack').onclick = () => show('stats');
+  drawOrderSplit();
+  if (!osRO && window.ResizeObserver) { osRO = new ResizeObserver(() => { if (view === 'player') drawOrderSplit(); }); osRO.observe($('plOut')); }
   const modes = (b && b.PA ? ['bat'] : []).concat(p ? ['pit'] : []);
   renderSpray(list, 'plSpray', { who: plName, modes: modes.length ? modes : ['bat'] });
 }
