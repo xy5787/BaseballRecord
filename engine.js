@@ -253,7 +253,7 @@ function applyPA(S, ev, game, idx) {
       cell.reach = to;
       const br = { t, s, cell: cell.id, resp: S.pc[f], earned: !UNEARNED_REACH.includes(ev.code) && !mo[0], aided: !!me[0] };
       if (inhOut.length) br.resp = inhOut[0].resp; // 이전 투수 주자가 아웃되고 타자가 살면 책임 승계
-      if (to === 4) { if (noRun) cell.void = true; else { cell.scored = true; addRun(S, t); B.R++; cell.er = chargeRun(S, f, br, effRun); sc.push(cell); } }
+      if (to === 4) { if (noRun) cell.void = true; else { cell.scored = true; addRun(S, t); B.R++; cell.er = chargeRun(S, f, br, effRun); sc.push({ self: cell }); } }
       else S.bases[to] = br;
     }
     if (to !== d.b && !(to === 'X' && d.b === 0)) { const m = moveText(0, to); if (m) parts.push(m + (me[0] ? '(실책)' : '')); }
@@ -261,7 +261,7 @@ function applyPA(S, ev, game, idx) {
   if (FLY_FIRST.includes(ev.code)) { doBatter(); [3, 2, 1].forEach(doRunner); }
   else { [3, 2, 1].forEach(doRunner); doBatter(); }
   const rbi = noRun ? 0 : (ev.rbi || 0); B.RBI += rbi; cell.rbi = rbi;
-  sc.forEach((x, i) => { if (i < rbi) x.rbi = true; });
+  sc.forEach((x, i) => { if (i < rbi) { if (x.self) x.self.rbiSelf = true; else x.rbi = true; } });
   S.xo += moN;
   if (moN) cell.mo = moN;
   if (ev.code === 'HR') cell.text = (1 + [1, 2, 3].filter(b => old[b] && (mv[b] == null ? b : mv[b]) === 4).length) + cell.text;

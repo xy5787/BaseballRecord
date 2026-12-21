@@ -2024,6 +2024,95 @@ function kboSamples() {
   return '<div class="ksmp">' + ex.map(([c, t]) => '<figure><div class="kcell solo">' + kboCell(S || { cells: [] }, c) + '</div><figcaption>' + esc(t) + '</figcaption></figure>').join('') + '</div>';
 }
 
+/* ---------- 타순·득점 연결: 선두타자 출루 → 이닝 득점, 누가 누구를 불러들였나 ---------- */
+const LO_KIND = c => { const d = BS.BY[c.code] || {}; if (d.h) return '안타'; if (['BB', 'IBB', 'HBP'].includes(c.code)) return '4사구'; if (c.reach) return '실책·야수선택 등'; return '범타'; };
+const LO_KINDS = ['안타', '4사구', '실책·야수선택 등', '범타'];
+function leadData(list) {
+  const side = { us: {}, them: {} }, pl = {};
+  list.forEach(g => {
+    const S = rep(g), us = g.us || 0, seen = {};
+    S.cells.forEach(c => {
+      const key = c.t + ':' + c.hz; if (seen[key]) return; seen[key] = 1;
+      const sd = c.t === us ? 'us' : 'them', k = LO_KIND(c), runs = S.runs[c.t][c.inn - 1] || 0, on = c.reach ? '출루' : '범타';
+      [k, on].forEach(kk => { const x = side[sd][kk] || (side[sd][kk] = { n: 0, sc: 0, r: 0 }); x.n++; if (runs > 0) x.sc++; x.r += runs; });
+      if (sd === 'us') {
+        const nm = (S.slots[us][c.s][c.pi] || {}).name || ''; if (PLACE(nm)) return;
+        const x = pl[nm] || (pl[nm] = { n: 0, ob: 0, sc: 0, slots: {} }); x.n++; if (c.reach) x.ob++; if (runs > 0) x.sc++; x.slots[c.s + 1] = (x.slots[c.s + 1] || 0) + 1;
+      }
+    });
+  });
+  return { side, pl };
+}
+function linkData(list) {
+  const M = {}, conv = {}, drv = {}, noRbi = {}, names = new Set();
+  const nmAt = (S, us, c) => (S.slots[us][c.s][c.pi] || {}).name || ((c.s + 1) + '번');
+  list.forEach(g => {
+    const S = rep(g), us = g.us || 0;
+    S.cells.filter(c => c.t === us).forEach(c => {
+      const bat = nmAt(S, us, c); names.add(bat);
+      const cv = conv[bat] || (conv[bat] = { on: 0, sc: 0 }); if (c.reach && c.reach < 4) { cv.on++; if (c.scored) cv.sc++; }
+      const dv = drv[bat] || (drv[bat] = { pa: 0, men: 0, in: 0, risp: 0, rispIn: 0 });
+      const men = [1, 2, 4].filter(m => c.bs & m).length; if (men) { dv.pa++; dv.men += men; if (c.bs & 6) dv.risp += [2, 4].filter(m => c.bs & m).length; }
+      if (!c.scored) return;
+      // 득점한 주자(대주자가 들어왔으면 대주자)
+      const sa = c.adv.findIndex(a => a.to === 4 && !a.void);
+      const runner = c.pr && sa >= c.pr.at ? c.pr.name.replace(/ #\d+$/, '') : bat;
+      let d = null;
+      if (c.reach === 4) { if (c.rbiSelf) d = c; }
+      else { const a = c.adv[sa]; if (a && a.pa && a.rbi) d = S.cells[a.ci]; }
+      if (!d) { const x = noRbi; x['s' + c.s] = (x['s' + c.s] || 0) + 1; x['p' + runner] = (x['p' + runner] || 0) + 1; return; }
+      const dn = nmAt(S, us, d); names.add(runner);
+      const k1 = 's' + d.s + ':' + c.s, k2 = 'p' + dn + ':' + runner; M[k1] = (M[k1] || 0) + 1; M[k2] = (M[k2] || 0) + 1;
+      if (d !== c) { const dd = drv[dn] || (drv[dn] = { pa: 0, men: 0, in: 0, risp: 0, rispIn: 0 }); dd.in++; const a = c.adv[sa]; if (a && a.fr >= 2) dd.rispIn++; }
+    });
+  });
+  return { M, conv, drv, noRbi, names: [...names] };
+}
+const lkState = { m: 'slot' };
+function renderLink(list, boxId) {
+  const box = $(boxId); if (!box) return;
+  const L = leadData(list), K = linkData(list), st = lkState;
+  // 1) 선두타자
+  const pctS = x => x && x.n ? Math.round(x.sc / x.n * 100) : null;
+  const bar = (lab, x, col) => { const p = pctS(x); return '<div class="sitr lor"><span>' + lab + '</span><i><b style="width:' + (p || 0) + '%;background:' + col + '"></b></i><em>' + (x && x.n ? '<b>' + p + '%</b> · ' + x.n + '이닝 · 평균 ' + (x.r / x.n).toFixed(1) + '점' : '기록 없음') + '</em></div>'; };
+  let h = '<h3>선두타자 출루 → 그 이닝 득점</h3><div class="oswrap sit"><div class="oslg"><span><i style="background:var(--s1)"></i>선두 출루</span><span><i style="background:var(--s2)"></i>선두 범타</span><span>막대 = 그 이닝에 1점 이상 낸 비율</span></div>' +
+    [['us', '우리 공격'], ['them', '상대 공격 (우리 수비)']].map(([k, l]) => '<div class="sitg">' + l + '</div>' + bar('선두 출루', L.side[k]['출루'], 'var(--s1)') + bar('선두 범타', L.side[k]['범타'], 'var(--s2)')).join('') + '</div>';
+  const u = L.side.us, th = L.side.them, a1 = pctS(u['출루']), a0 = pctS(u['범타']), b1 = pctS(th['출루']), b0 = pctS(th['범타']);
+  const ins = [];
+  if (a1 != null && a0 != null) ins.push('우리 공격: 선두타자가 나가면 ' + a1 + '%, 못 나가면 ' + a0 + '% 확률로 득점');
+  if (b1 != null && b0 != null) ins.push('우리 수비: 선두타자를 내보내면 ' + b1 + '%, 잡으면 ' + b0 + '% 확률로 실점');
+  if (ins.length) h += '<p class="ins">' + ins.map(esc).join('<br>') + '</p>';
+  h += '<div class="scroll"><table class="ps" style="min-width:0;margin-top:6px"><thead><tr><th class="l">선두타자 결과</th><th>우리 공격 이닝</th><th>득점 확률</th><th>평균 득점</th><th>상대 공격 이닝</th><th>실점 확률</th><th>평균 실점</th></tr></thead><tbody>' +
+    LO_KINDS.map(k => { const x = u[k], y = th[k]; return '<tr><td class="l">' + k + '</td><td>' + (x ? x.n : 0) + '</td><td>' + (x ? pctS(x) + '%' : '-') + '</td><td>' + (x ? (x.r / x.n).toFixed(2) : '-') + '</td><td>' + (y ? y.n : 0) + '</td><td>' + (y ? pctS(y) + '%' : '-') + '</td><td>' + (y ? (y.r / y.n).toFixed(2) : '-') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+  const lp = Object.entries(L.pl).sort((a, b) => b[1].n - a[1].n || b[1].ob / b[1].n - a[1].ob / a[1].n);
+  if (lp.length) h += '<h3 style="margin-top:14px">선수별: 이닝 첫 타자로 나섰을 때</h3><div class="scroll"><table class="ps" style="min-width:0"><thead><tr><th class="l">선수</th><th>주로 선 타순</th><th>선두 타석</th><th>출루</th><th>선두 출루율</th><th>그 이닝 득점 확률</th></tr></thead><tbody>' +
+    lp.map(([n, x]) => { const top = Object.entries(x.slots).sort((a, b) => b[1] - a[1]).map(([s, c]) => s + '번' + (c > 1 ? '(' + c + ')' : '')).slice(0, 3).join(' '); return '<tr' + (x.n < 5 ? ' class="dim"' : '') + '><td class="l"><button class="lnk" data-pl="' + esc(n) + '">' + esc(n) + '</button></td><td>' + top + '</td><td>' + x.n + '</td><td>' + x.ob + '</td><td>' + r3(x.ob / x.n) + '</td><td>' + Math.round(x.sc / x.n * 100) + '%</td></tr>'; }).join('') + '</tbody></table></div><p class="small">선두 타석 5개 미만은 흐리게 표시합니다. 득점 확률은 그 선수가 첫 타자였던 이닝 중 1점 이상 낸 비율입니다.</p>';
+  // 2) 누가 누구를 불러들였나
+  const slotMode = st.m === 'slot';
+  const keys = slotMode ? Array.from({ length: 9 }, (_, i) => i) : K.names.filter(n => !PLACE(n) && (Object.keys(K.M).some(k => k.startsWith('p' + n + ':') || k.endsWith(':' + n)) || K.noRbi['p' + n])).sort((a, b) => ((K.drv[b] || {}).in || 0) - ((K.drv[a] || {}).in || 0));
+  const lab = k => slotMode ? (k + 1) + '번' : k;
+  const get = (d, r) => K.M[(slotMode ? 's' + d + ':' + r : 'p' + d + ':' + r)] || 0;
+  const vals = []; keys.forEach(d => keys.forEach(r => vals.push(get(d, r)))); const mx = Math.max(1, ...vals);
+  const colTot = r => keys.reduce((s, d) => s + get(d, r), 0), rowTot = d => keys.reduce((s, r) => s + get(d, r), 0);
+  let mtx = '<table class="hm lk"><thead><tr><th class="l">타점 낸 타자 ↓ · 득점한 주자 →</th>' + keys.map(r => '<th>' + esc(lab(r)) + '</th>').join('') + '<th>타점 합</th></tr></thead><tbody>';
+  keys.forEach(d => {
+    mtx += '<tr><th class="l">' + esc(lab(d)) + '</th>' + keys.map(r => { const v = get(d, r); if (!v) return '<td class="hc nil">' + (d === r ? '<small>·</small>' : '') + '</td>'; const [bg, fg] = seqColor(v / mx); return hmCell(bg, fg, '<b>' + v + '</b>', lab(d) + (d === r ? ' 홈런으로 자기 득점 ' : '이(가) ' + lab(r) + ' 주자를 불러들임 ') + v + '번'); }).join('') + '<td class="tot"><b>' + rowTot(d) + '</b></td></tr>';
+  });
+  mtx += '</tbody><tfoot><tr><th class="l">타점으로 들어온 득점</th>' + keys.map(r => '<td>' + colTot(r) + '</td>').join('') + '<td></td></tr><tr><th class="l">타점 없이 들어온 득점</th>' + keys.map(r => '<td>' + (K.noRbi[(slotMode ? 's' : 'p') + r] || 0) + '</td>').join('') + '<td></td></tr></tfoot></table>';
+  const links = []; keys.forEach(d => keys.forEach(r => { const v = get(d, r); if (v && d !== r) links.push([d, r, v]); })); links.sort((a, b) => b[2] - a[2]);
+  h += '<h3 style="margin-top:18px">누가 누구를 불러들였나</h3><div class="row" style="margin-bottom:8px">' + tgl('lk-m', [['slot', '타순 기준'], ['player', '선수 기준']], st.m) + '</div>' +
+    (links.length ? '<p class="ins">많이 이어진 연결: ' + links.slice(0, 3).map(([d, r, v]) => esc(lab(d)) + ' → ' + esc(lab(r)) + ' ' + v + '점').join(' · ') + '</p>' : '') +
+    '<div class="scroll">' + mtx + '</div><p class="small">줄은 타점을 낸 타자, 칸은 그 타점으로 홈을 밟은 주자입니다. 대각선은 홈런으로 자기 자신을 불러들인 득점입니다. 실책·폭투·병살타 등 타점이 없는 득점은 아래 줄에 따로 셉니다. 대주자가 들어온 뒤의 득점은 대주자에게 붙습니다.</p>';
+  // 3) 선수별 득점 전환 · 주자 불러들인 비율
+  const pls = K.names.filter(n => !PLACE(n) && ((K.conv[n] || {}).on || (K.drv[n] || {}).pa)).sort((a, b) => ((K.conv[b] || {}).on || 0) - ((K.conv[a] || {}).on || 0));
+  if (pls.length) h += '<h3 style="margin-top:18px">출루 뒤 득점 · 주자 불러들이기</h3><div class="scroll"><table class="ps" style="min-width:0"><thead><tr><th class="l">선수</th><th>출루</th><th>득점</th><th>득점 전환율</th><th>주자 있는 타석</th><th>누상 주자</th><th>불러들인 주자</th><th>불러들인 비율</th><th>득점권 주자</th><th>득점권 불러들임</th></tr></thead><tbody>' +
+    pls.map(n => { const c = K.conv[n] || { on: 0, sc: 0 }, d = K.drv[n] || { pa: 0, men: 0, in: 0, risp: 0, rispIn: 0 }; return '<tr' + (c.on < 5 && d.men < 5 ? ' class="dim"' : '') + '><td class="l"><button class="lnk" data-pl="' + esc(n) + '">' + esc(n) + '</button></td><td>' + c.on + '</td><td>' + c.sc + '</td><td>' + pct(c.sc, c.on) + '</td><td>' + d.pa + '</td><td>' + d.men + '</td><td>' + d.in + '</td><td>' + pct(d.in, d.men) + '</td><td>' + d.risp + '</td><td>' + pct(d.rispIn, d.risp) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+    '<p class="small"><b>타순 판단에 쓰는 법</b>: 득점 전환율이 높은 선수는 나간 뒤 잘 들어온 선수(주루와 뒤 타순의 힘이 섞인 값)라 앞 타순 후보, 불러들인 비율이 높은 선수는 주자가 있을 때 강한 선수라 그 뒤 타순 후보입니다. 홈런으로 자기 자신을 불러들인 것은 빼고 셉니다. 한 시즌에 선수당 표본이 수십 개뿐이라, 위 연결표와 함께 경향으로만 보세요.</p>';
+  box.innerHTML = h;
+  onTg(box, 'lk-m', v => { st.m = v; renderLink(list, boxId); });
+  const hm = box.querySelector('.lk'); if (hm) hm.onclick = e => { const c = e.target.closest('[data-tip]'); if (c) toast(c.dataset.tip); };
+}
+
 /* ---------- 누적 기록 ---------- */
 const SF_KEY = 'bsk-stats-filter';
 let stF = null, stSort = { bat: ['PA', -1], pit: ['outs', -1] };
@@ -2100,7 +2189,7 @@ function pitText(p, k) {
 }
 function sorted(rows, [k, dir], val) { return rows.slice().sort((a, b) => { const x = k === 'name' ? a.name : val(a, k), y = k === 'name' ? b.name : val(b, k); return (x > y ? 1 : x < y ? -1 : 0) * dir || a.name.localeCompare(b.name); }); }
 function filteredGames() { const f = loadStF(); return allGames().filter(g => f.seasons.has(seasonOf(g)) && f.comps.has(compOf(g)) && f.stages.has(stageOf(g))).sort((a, b) => (a.meta.date || '').localeCompare(b.meta.date || '')); }
-const ST_TABS = [['tbl', '기록표'], ['spray', '타구 분포'], ['inn', '이닝별 득실'], ['cnt', '볼카운트'], ['sit', '상황별 · 득점 기대']];
+const ST_TABS = [['tbl', '기록표'], ['spray', '타구 분포'], ['inn', '이닝별 득실'], ['cnt', '볼카운트'], ['sit', '상황별 · 득점 기대'], ['link', '타순 · 득점 연결']];
 let stTab = (() => { try { return localStorage.getItem('bsk-st-tab') || 'tbl'; } catch (e) { return 'tbl'; } })();
 function renderStats() {
   const v = stValues(), f = loadStF();
@@ -2132,6 +2221,7 @@ function renderStats() {
   else if (stTab === 'inn') { o.innerHTML = '<p class="small">경기마다 이닝별로 몇 점을 내고 몇 점을 줬는지 보여 줍니다. 어느 이닝에 강하고 약한지 찾는 데 씁니다.</p><div id="stInn"></div>'; renderInn(list, 'stInn'); }
   else if (stTab === 'cnt') { o.innerHTML = '<p class="small">투구를 S·B·F로 기록한 타석으로 볼카운트별 결과를 봅니다. 기본은 우리 투수 기준이고, 공격 때도 투구를 기록했다면 우리 타자 기준도 볼 수 있습니다.</p><div id="stCnt"></div>'; renderCount(list, 'stCnt'); }
   else if (stTab === 'sit') { o.innerHTML = '<div id="stSit"></div>'; renderSit(list, 'stSit'); }
+  else if (stTab === 'link') { o.innerHTML = '<p class="small">타순을 짤 때 참고하는 화면입니다. 선두타자 출루가 득점으로 얼마나 이어지는지, 누가 누구를 불러들였는지 봅니다.</p><div id="stLink"></div>'; renderLink(list, 'stLink'); }
 }
 function stTable(kind, rows) { const cols = kind === 'bat' ? BCOLS : PCOLS; return [cols.map(c => c[1])].concat(rows.map(r => cols.map(([k]) => kind === 'bat' ? batText(r, k) : pitText(r, k)))); }
 function scopeLabel() { const f = loadStF(); return [...f.seasons].join('·') + ' ' + [...f.comps].join('+') + (f.stages.size < stValues().stages.length ? ' (' + [...f.stages].map(stageLabel).join('+') + ')' : ''); }
