@@ -372,6 +372,7 @@ form.ng .ck input{min-height:auto;width:20px;height:20px}
 .spbar i{display:block;height:12px;background:var(--soft);border-radius:6px;overflow:hidden}
 .spbar i b{display:block;height:100%;background:var(--field)}
 .spbar em{font-style:normal;color:var(--mute);font-size:13px}
+.lnk{border:0;background:none;padding:6px 0;min-height:36px;font-weight:700;color:var(--field);text-decoration:underline;text-underline-offset:3px;text-align:left}
 .xpbox .spchart{border:0;padding:0}.xpbox .splg{font-size:15px}
 </style>
 <section class="view" id="v-stats">
@@ -383,6 +384,8 @@ form.ng .ck input{min-height:auto;width:20px;height:20px}
   <div class="fl"><b>단계</b><div class="tog" id="stStage"></div></div>
   <div id="stOut"></div>
 </section>
+
+<section class="view" id="v-player"><div id="plOut"></div></section>
 
 <section class="view" id="v-games">
   <h2>경기 목록</h2>
@@ -480,7 +483,7 @@ form.ng .ck input{min-height:auto;width:20px;height:20px}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script>window.APP_VERSION = 'v16';</script>
+<script>window.APP_VERSION = 'v17';</script>
 <script src="firebase-config.js"></script>
 <script src="engine.js"></script>
 <script src="app.js"></script>
