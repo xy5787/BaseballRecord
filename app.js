@@ -439,7 +439,7 @@ function commit(ev, quiet) {
 /* ---------- 결과 입력 시트 ---------- */
 function startPA(code) {
   const d = BS.BY[code], def = BS.defaults(S, code);
-  draft = { t: 'pa', code, fld: d.dflt || '', mv: def.mv, me: {}, bTo: def.bTo, rbiAuto: true, rbi: 0, noRun: false, memo: '' };
+  draft = { t: 'pa', code, fld: d.dflt || '', mv: def.mv, me: {}, mo: {}, bTo: def.bTo, rbiAuto: true, rbi: 0, noRun: false, memo: '' };
   if (overrideSlot != null) draft.slot = overrideSlot;
   if (ed && ed.fix != null && G.events[ed.fix].t === 'pa') draft.memo = G.events[ed.fix].memo || '';
   const ev = buildEv(), v = BS.validate(S, ev, G);
@@ -449,13 +449,14 @@ function startPA(code) {
   openDraft();
 }
 function startRun(code) {
-  draft = { t: 'run', code, fld: '', mv: BS.runDefaults(S, code).mv, memo: ed && ed.fix != null && G.events[ed.fix].t === 'run' ? G.events[ed.fix].memo || '' : '' };
+  draft = { t: 'run', code, fld: '', mv: BS.runDefaults(S, code).mv, mo: {}, memo: ed && ed.fix != null && G.events[ed.fix].t === 'run' ? G.events[ed.fix].memo || '' : '' };
   openDraft();
 }
 function buildEv() {
   const ev = { t: draft.t, code: draft.code, mv: Object.assign({}, draft.mv) };
   if (draft.memo) ev.memo = draft.memo;
   if (draft.fld) ev.fld = draft.fld;
+  const mo = {}; Object.keys(draft.mo || {}).forEach(k => { if (draft.mo[k]) mo[k] = 1; }); if (Object.keys(mo).length) ev.mo = mo;
   if (draft.t === 'pa') {
     ev.bTo = draft.bTo;
     const me = {}; Object.keys(draft.me).forEach(k => { if (draft.me[k]) me[k] = 1; }); if (Object.keys(me).length) ev.me = me;
@@ -480,6 +481,8 @@ function openDraft() {
   updDraft();
 }
 const FPOS = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => [n, BS.POS[n].replace('수', '')]);
+// 타자 쪽 '실책 없으면 아웃'이 필요 없는 결과(안타·4사구는 원래 출루, 실책 출루·낫아웃 포일·실책은 이미 아웃으로 셈)
+const NO_MO = ['1B', '2B', '3B', 'HR', 'BB', 'IBB', 'HBP', 'CI', 'E', 'KE', 'KPB', 'KWP'];
 function updDraft() {
   const isPA = draft.t === 'pa', d = isPA ? BS.BY[draft.code] : BS.RBY[draft.code];
   let f = '';
@@ -504,7 +507,8 @@ function updDraft() {
       const opts = [['X', '아웃'], [1, '1루'], [2, '2루'], [3, '3루'], [4, '홈']];
       r += '<div class="rr"><div class="who"><b>' + (b === 0 ? '타자' : b + '루 주자') + '</b>' + esc(nm) + '</div><div class="chips">' +
         opts.map(([v, l]) => '<button data-b="' + b + '" data-to="' + v + '" class="' + (v === 'X' ? 'x' : '') + '" aria-pressed="' + (to === v) + '"' + (v !== 'X' && v < b ? ' disabled' : '') + '>' + l + '</button>').join('') +
-        (isPA ? '<button class="e" data-me="' + b + '" aria-pressed="' + !!draft.me[b] + '" title="실책으로 진루">실책</button>' : '') + '</div></div>';
+        (isPA ? '<button class="e" data-me="' + b + '" aria-pressed="' + !!draft.me[b] + '" title="실책으로 진루">실책</button>' : '') +
+        (to !== 'X' && (b > 0 || !NO_MO.includes(draft.code)) ? '<button class="e" data-mo="' + b + '" aria-pressed="' + !!(draft.mo || {})[b] + '" title="실책이 없었다면 이 주자(타자)는 아웃이었음: 자책점 계산에 아웃으로 반영">실책 없으면 아웃</button>' : '') + '</div></div>';
     });
     r += '</div>';
   }
@@ -536,7 +540,9 @@ $('sh').addEventListener('click', e => {
   } else if (b.dataset.to != null) {
     const bb = +b.dataset.b, to = b.dataset.to === 'X' ? 'X' : +b.dataset.to;
     if (bb === 0) draft.bTo = to; else draft.mv[bb] = to;
-  } else if (b.dataset.me != null) { const k = b.dataset.me; draft.me[k] = !draft.me[k]; }
+    if (to === 'X' && draft.mo) draft.mo[bb] = false;
+  } else if (b.dataset.me != null) { const k = b.dataset.me; draft.me[k] = !draft.me[k]; if (!draft.me[k] && draft.mo) draft.mo[k] = false; }
+  else if (b.dataset.mo != null) { const k = b.dataset.mo; draft.mo = draft.mo || {}; draft.mo[k] = !draft.mo[k]; if (draft.t === 'pa' && draft.mo[k]) draft.me[k] = true; }
   else if (b.dataset.rbi) {
     if (b.dataset.rbi === 'auto') draft.rbiAuto = true;
     else { draft.rbi = Math.max(0, Math.min(4, (draft.rbi || 0) + +b.dataset.rbi)); draft.rbiAuto = false; }
@@ -675,6 +681,7 @@ function autoRepair(g) {
     for (const mv of tries) {
       const c = Object.assign({}, ev, { mv });
       if (c.me) { const me = {}; Object.keys(c.me).forEach(k => { if (k === '0' || S0.bases[k]) me[k] = 1; }); c.me = me; }
+      if (c.mo) { const m2 = {}; Object.keys(c.mo).forEach(k => { if (k === '0' || (S0.bases[k] && mv[k] !== 'X')) m2[k] = 1; }); c.mo = m2; }
       if (c.t === 'pa') { const v0 = BS.validate(S0, Object.assign({}, c, { rbi: 0 }), g); if (v0.autoNoRun) c.noRun = true; else delete c.noRun; c.rbi = c.noRun ? 0 : BS.autoRBI(S0, c); }
       if (!BS.validate(S0, c, g).E.length) { g.events[i] = c; fixed++; break; }
     }

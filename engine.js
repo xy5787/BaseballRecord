@@ -168,27 +168,32 @@ function applyPA(S, ev, game, idx) {
   const label = String(s + 1), mv = ev.mv || {}, me = ev.me || {};
   const old = S.bases.slice(); S.bases = [null, null, null, null];
   const noRun = !!ev.noRun, parts = [], eff0 = S.outs + S.xo, inhOut = [], sc = [];
+  /* 자책 재구성(9.16): '실책이 없었다면 아웃'인 주자·타자는 아웃으로 셈. 재구성 아웃이 3개에 닿는 플레이의 득점은 비자책 */
+  const mo = ev.mo || {};
+  const moN = [0, 1, 2, 3].filter(b => mo[b] && (b === 0 ? ev.bTo !== 'X' : old[b] && (mv[b] != null ? mv[b] : b) !== 'X')).length + (XOUT.includes(ev.code) ? 1 : 0);
+  const outsOnPlay = [1, 2, 3].filter(b => old[b] && mv[b] === 'X').length + (ev.bTo === 'X' ? 1 : 0);
+  const effRun = eff0 + outsOnPlay + moN >= 3 && moN ? 3 : eff0;
   const doRunner = b => {
     const r = old[b]; if (!r) return;
     const to = mv[b] != null ? mv[b] : b, rc = S.cells[r.cell];
     const tag = label + (me[b] ? 'E' : '');
-    if (me[b]) { S.errs[f]++; r.aided = true; }
+    if (me[b] || mo[b]) { S.errs[f]++; r.aided = true; }
     if (to === 'X') { S.outs++; rc.outNo = S.outs; rc.adv.push({ to: 'X', by: tag, fr: b, bo: s + 1, pa: 1, ci: cell.id, on: S.outs, e: !!me[b] }); P.outs++; if (r.resp != null && r.resp !== S.pc[f]) inhOut.push(r); }
     else if (to === 4) {
       const a = { to: 4, by: tag, fr: b, bo: s + 1, pa: 1, ci: cell.id, e: !!me[b] }; rc.adv.push(a);
-      if (noRun) a.void = true; else { rc.scored = true; addRun(S, t); getBat(S, r.t, r.s).R++; a.er = rc.er = chargeRun(S, f, r, eff0); sc.push(a); }
+      if (noRun) a.void = true; else { rc.scored = true; addRun(S, t); getBat(S, r.t, r.s).R++; a.er = rc.er = chargeRun(S, f, r, effRun); sc.push(a); }
     } else { if (to !== b) rc.adv.push({ to, by: tag, fr: b, bo: s + 1, pa: 1, ci: cell.id, e: !!me[b] }); S.bases[to] = r; }
     const m = moveText(b, to); if (m) parts.push(m + (me[b] ? '(실책)' : ''));
   };
   const doBatter = () => {
     const to = ev.bTo;
-    if (me[0]) S.errs[f]++;
+    if (me[0] || mo[0]) S.errs[f]++;
     if (to === 'X') { S.outs++; cell.outNo = S.outs; P.outs++; }
     else {
       cell.reach = to;
-      const br = { t, s, cell: cell.id, resp: S.pc[f], earned: !UNEARNED_REACH.includes(ev.code), aided: !!me[0] };
+      const br = { t, s, cell: cell.id, resp: S.pc[f], earned: !UNEARNED_REACH.includes(ev.code) && !mo[0], aided: !!me[0] };
       if (inhOut.length) br.resp = inhOut[0].resp; // 이전 투수 주자가 아웃되고 타자가 살면 책임 승계
-      if (to === 4) { if (noRun) cell.void = true; else { cell.scored = true; addRun(S, t); B.R++; cell.er = chargeRun(S, f, br, eff0); sc.push(cell); } }
+      if (to === 4) { if (noRun) cell.void = true; else { cell.scored = true; addRun(S, t); B.R++; cell.er = chargeRun(S, f, br, effRun); sc.push(cell); } }
       else S.bases[to] = br;
     }
     if (to !== d.b && !(to === 'X' && d.b === 0)) { const m = moveText(0, to); if (m) parts.push(m + (me[0] ? '(실책)' : '')); }
@@ -197,7 +202,8 @@ function applyPA(S, ev, game, idx) {
   else { [3, 2, 1].forEach(doRunner); doBatter(); }
   const rbi = noRun ? 0 : (ev.rbi || 0); B.RBI += rbi; cell.rbi = rbi;
   sc.forEach((x, i) => { if (i < rbi) x.rbi = true; });
-  if (XOUT.includes(ev.code)) S.xo++;
+  S.xo += moN;
+  if (moN) cell.mo = moN;
   if (ev.code === 'HR') cell.text = (1 + [1, 2, 3].filter(b => old[b] && (mv[b] == null ? b : mv[b]) === 4).length) + cell.text;
   S.next[t] = (s + 1) % n;
   S.count = { b: 0, s: 0 }; S.halfPA++; S.pseq = ''; S.pmk = [];
@@ -212,20 +218,25 @@ function applyPA(S, ev, game, idx) {
 function applyRun(S, ev, game, idx) {
   const t = S.half, f = 1 - t, d = RBY[ev.code], mv = ev.mv || {}, P = curP(S, f), nt = runNotation(ev.code, ev.fld);
   const old = S.bases.slice(); S.bases = [null, null, null, null];
-  const parts = [], eff0 = S.outs + S.xo, bo = S.next[t] + 1;
+  const parts = [], eff0 = S.outs + S.xo, bo = S.next[t] + 1, mo = ev.mo || {};
+  const moN = [1, 2, 3].filter(b => mo[b] && old[b] && (mv[b] != null ? mv[b] : b) !== 'X').length;
+  const outsOnPlay = [1, 2, 3].filter(b => old[b] && mv[b] === 'X').length;
+  const effRun = eff0 + outsOnPlay + moN >= 3 && moN ? 3 : eff0;
   let lead = true;
   if (d.e) S.errs[f]++;
   [3, 2, 1].forEach(b => {
     const r = old[b]; if (!r) return;
     const to = mv[b] != null ? mv[b] : b, rc = S.cells[r.cell];
     if (to !== b && to !== 'X' && (ev.code === 'RE' || ev.code === 'PB')) r.aided = true;
+    if (mo[b] && to !== 'X') { r.aided = true; if (ev.code !== 'RE') S.errs[f]++; }
     const base = { by: nt, code: ev.code, fr: b, bo, fld: ev.fld || '', trail: !lead, pi: S.pseq.length };
     if (to !== b) lead = false;
     if (to === 'X') { S.outs++; rc.outNo = S.outs; rc.adv.push(Object.assign(base, { to: 'X', on: S.outs })); P.outs++; if (ev.code === 'CS') getBat(S, r.t, r.s).CS++; }
-    else if (to === 4) { const a = Object.assign(base, { to: 4 }); rc.adv.push(a); rc.scored = true; addRun(S, t); getBat(S, r.t, r.s).R++; a.er = rc.er = chargeRun(S, f, r, eff0); if (ev.code === 'SB') getBat(S, r.t, r.s).SB++; }
+    else if (to === 4) { const a = Object.assign(base, { to: 4 }); rc.adv.push(a); rc.scored = true; addRun(S, t); getBat(S, r.t, r.s).R++; a.er = rc.er = chargeRun(S, f, r, effRun); if (ev.code === 'SB') getBat(S, r.t, r.s).SB++; }
     else { if (to !== b) { rc.adv.push(Object.assign(base, { to })); if (ev.code === 'SB') getBat(S, r.t, r.s).SB++; } S.bases[to] = r; }
     const m = moveText(b, to); if (m) parts.push(m);
   });
+  S.xo += moN;
   S.pmk = (S.pmk || []).concat([S.pseq.length]);
   S.log.push({ kind: 'run', i: idx, half: halfLabel(S.inning, t), sym: nt, text: d.ko + (parts.length ? ' · ' + parts.join(', ') : ''), memo: ev.memo || '', outs: Math.min(S.outs, 3) });
   if (S.outs >= 3) endHalf(S);
@@ -343,6 +354,19 @@ function validate(S, ev, game) {
     }
     if (ev.rbi > runsOn) E.push('타점(' + ev.rbi + ')이 득점(' + runsOn + ')보다 많습니다.');
     if (ev.rbi && ev.code === 'DP') W.push('병살타에는 타점을 주지 않습니다.');
+    const mo = ev.mo || {}, me = ev.me || {};
+    [1, 2, 3].forEach(b => { if (mo[b] && mv[b] === 'X') E.push(b + '루 주자는 아웃인데 "실책 없으면 아웃"이 켜져 있습니다.'); });
+    if (mo[0] && ev.bTo === 'X') E.push('타자가 아웃인데 "실책 없으면 아웃"이 켜져 있습니다.');
+    const forceOut = [1, 2, 3].some(b => S.bases[b] && forced[b] && mv[b] === 'X');
+    const moN = [0, 1, 2, 3].filter(b => mo[b]).length + (XOUT.includes(ev.code) ? 1 : 0);
+    if (mo[0] && forceOut && ev.bTo !== 'X') I.push('1루 송구 실책으로 포스 병살이 무산된 플레이: 타점은 주지 않습니다(규칙 9.04(b)(2)).');
+    if (ev.code === 'E' && runsOn) {
+      if (S.outs < 2 && S.bases[3] && mv[3] === 4 && !me[3]) I.push('2아웃 전 실책: 실책이 없었어도 3루 주자가 들어왔을 플레이라 타점 1을 넣었습니다(규칙 9.04(a)(3)). 실책 때문에만 들어온 득점이면 타점을 빼세요.');
+      else if (S.outs >= 2) I.push('2아웃 뒤 실책으로 들어온 득점에는 타점을 주지 않습니다.');
+    }
+    if (moN && S.outs + (S.xo || 0) + outsOn + moN >= 3 && runsOn) I.push('실책이 없었다면 이 플레이로 이닝이 끝났으므로 이 득점은 비자책입니다(규칙 9.16).');
+    else if (moN) I.push('자책점 계산: 실책이 없었다면 아웃 ' + Math.min(3, S.outs + (S.xo || 0) + outsOn + moN) + '개로 보고 이 이닝의 이후 득점을 판단합니다.');
+    [1, 2, 3].forEach(b => { if (me[b] && !mo[b] && forced[b] && mv[b] === b + 1 && ['FC', 'GO'].includes(ev.code)) I.push(b + '루 주자를 노린 포스 송구·포구 실책이었다면 그 주자의 "실책 없으면 아웃"을 켜세요. 자책점 계산에 아웃으로 반영됩니다.'); });
   } else {
     const d = RBY[ev.code];
     if (!runners.length) E.push('베이스에 주자가 없습니다.');
@@ -351,6 +375,9 @@ function validate(S, ev, game) {
     if (d.must && parts.some(p => p.to !== 'X' && p.to !== Math.min(4, p.from + 1))) W.push('보크는 모든 주자가 한 베이스씩 진루합니다.');
     if ((ev.code === 'CS' || ev.code === 'PO') && !parts.some(p => p.to === 'X')) E.push(d.ko + '는 아웃된 주자가 있어야 합니다.');
     if (ev.code === 'SB' && parts.some(p => p.to === 'X')) W.push('도루 중 아웃이면 도루 실패(CS)로 기록하세요.');
+    const mo = ev.mo || {};
+    [1, 2, 3].forEach(b => { if (mo[b] && mv[b] === 'X') E.push(b + '루 주자는 아웃인데 "실책 없으면 아웃"이 켜져 있습니다.'); });
+    if ([1, 2, 3].some(b => mo[b])) I.push('자책점 계산: 실책이 없었다면 아웃이었던 주자를 아웃으로 보고, 그 주자의 득점과 이닝이 끝났어야 할 뒤의 득점은 비자책으로 처리합니다.');
   }
   return { E: uniq(E), W: uniq(W), I, autoNoRun };
 }
@@ -381,11 +408,23 @@ function runDefaults(S, code) {
   else if (d.def === 'leadOut') mv[lead] = 'X';
   return { mv };
 }
+/* 타점(규칙 9.04)
+   - 포스 병살·역포스 병살 타구: 타점 없음 (b)(1)
+   - 1루 송구 실책으로 포스 병살이 무산(타자 '실책 없으면 아웃' + 포스 주자 아웃): 타점 없음 (b)(2)
+   - 실책이 끼어도 2아웃 전이고 3루 주자가 실책 없이도 들어왔을 플레이면 타점 (a)(3)
+     → 실책 출루(E)에서 2아웃 전 3루 주자가 실책 도움 없이 홈인하면 1타점을 기본으로 제안
+   - 2아웃에서 실책으로 3번째 아웃을 못 잡은 플레이의 득점: 타점 없음
+   - 실책으로 진루해 들어온 주자, 낫아웃 출루(폭투·포일·실책) 중 득점: 타점 없음 */
 function autoRBI(S, ev) {
-  const d = BY[ev.code]; if (!d || ['DP', 'TP', 'E', 'KE', 'KWP', 'KPB'].includes(ev.code)) return 0;
-  const mv = ev.mv || {}, me = ev.me || {};
-  let n = [1, 2, 3].filter(b => S.bases[b] && mv[b] === 4 && !me[b]).length;
-  if (ev.bTo === 4 && !me[0]) n++;
+  const d = BY[ev.code]; if (!d || ['DP', 'TP', 'KE', 'KWP', 'KPB'].includes(ev.code)) return 0;
+  const mv = ev.mv || {}, me = ev.me || {}, mo = ev.mo || {}, forced = forcedBases(S.bases);
+  const forceOut = [1, 2, 3].some(b => S.bases[b] && forced[b] && mv[b] === 'X');
+  const anyMo = [0, 1, 2, 3].some(b => mo[b]);
+  if (mo[0] && forceOut && ev.bTo !== 'X') return 0;
+  if (S.outs >= 2 && (anyMo || ev.code === 'E')) return 0;
+  if (ev.code === 'E') return S.bases[3] && mv[3] === 4 && !me[3] && !mo[3] ? 1 : 0;
+  let n = [1, 2, 3].filter(b => S.bases[b] && mv[b] === 4 && !me[b] && !mo[b]).length;
+  if (ev.bTo === 4 && !me[0] && !mo[0]) n++;
   return n;
 }
 
