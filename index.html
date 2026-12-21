@@ -38,7 +38,7 @@ header{background:var(--field);color:#fff;padding:10px max(16px,4vw);display:fle
 header h1{font-size:20px;line-height:1.05;margin:0;font-weight:700}
 #gameTitle{font-size:14px;opacity:.9;flex:1}
 #sync{font-size:13px;background:rgba(255,255,255,.16);border:0;color:#fff;border-radius:99px;padding:6px 12px;min-height:36px;font-weight:600}
-nav{position:sticky;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));background:var(--card);border-top:1px solid var(--line)}
+nav{position:sticky;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:var(--card);border-top:1px solid var(--line)}
 nav button{border:0;background:none;padding:10px 2px;min-height:52px;font-size:14px;color:var(--mute);font-weight:600}
 nav button[aria-current=true]{color:var(--field);box-shadow:inset 0 3px 0 var(--field)}
 main{padding:0 max(16px,4vw) 24px;max-width:1240px;margin:0 auto}
@@ -373,13 +373,57 @@ form.ng .ck input{min-height:auto;width:20px;height:20px}
 .spbar i b{display:block;height:100%;background:var(--field)}
 .spbar em{font-style:normal;color:var(--mute);font-size:13px}
 .oswrap{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
-.oswrap{--s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00b894,#00a888);--s4:light-dark(#f2a600,#d28e05)}
+.oswrap,.sit{--s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00b894,#00a888);--s4:light-dark(#f2a600,#d28e05)}
 .ossvg{display:block}
 .osg{stroke:var(--line);stroke-width:1}.osa{stroke:var(--mute);stroke-width:1}
 .ost{font-size:12px;fill:var(--mute)}.osx{font-size:14px;font-weight:700;fill:var(--ink)}.osv{font-size:12px;font-weight:700;fill:var(--ink)}
 .osb{cursor:pointer}.osb:hover path{opacity:.8}
 .oslg{display:flex;gap:14px;flex-wrap:wrap;font-size:14px;margin-bottom:4px}
 .oslg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+
+.sel{min-height:44px;font-size:16px;border:1px solid var(--line);border-radius:10px;padding:6px 10px;background:var(--card)}
+.sttab{display:flex;flex-wrap:wrap;margin:16px 0 12px}
+.sttab button{flex:1 1 auto}
+.oslg i.dash{background:none;border-top:2px dashed var(--mute);height:0;border-radius:0;width:16px;vertical-align:3px}
+.rlbox{position:relative}
+.rlbox svg{display:block;touch-action:pan-y}
+.rltip{position:absolute;top:0;background:var(--ink);color:var(--bg);font-size:13px;line-height:1.4;padding:6px 9px;border-radius:8px;pointer-events:none;max-width:280px}
+.hm{width:auto;border-collapse:separate;border-spacing:2px;font-size:13px}
+.hm th{font-weight:600;color:var(--mute);padding:4px 6px;white-space:nowrap;text-align:center}
+.hm th.l{text-align:left;color:var(--ink)}
+.hm td{text-align:center;border-radius:6px;padding:4px 6px;white-space:nowrap}
+.hm td.hc{cursor:pointer}
+.hm td.nil{background:var(--soft);color:var(--mute)}
+.hm td b{display:block;font-size:16px;line-height:1.2}
+.hm td small{display:block;font-size:11px;opacity:.85}
+.hm.cnt td{min-width:74px;height:66px;position:relative;padding-top:16px}
+.hm.cnt .cc{position:absolute;left:6px;top:3px;font-size:11px;opacity:.8}
+.hm.re td{min-width:70px;height:50px}
+.hm.inn td{min-width:42px;height:34px}
+.hm.inn td b{font-size:14px}
+.hm.inn td.tot{background:none;font-size:14px}
+.hm tfoot td{color:var(--ink);font-weight:600;font-size:12px}
+.hm tfoot th{font-size:12px}
+.hlg{display:inline-flex;align-items:center;gap:5px;font-size:13px;color:var(--mute)}
+.hlg i{display:inline-block;width:16px;height:12px;border-radius:3px;margin-left:4px}
+.ins{font-weight:600;margin:4px 0 8px}
+.kpi.sm b{font-size:clamp(20px,4vw,28px)}
+.sit{padding:12px}
+.sitg{font-size:13px;font-weight:700;color:var(--mute);margin:10px 0 2px}
+.sitr{display:grid;grid-template-columns:86px minmax(0,1fr) 120px;gap:8px;align-items:center;font-size:14px;min-height:30px}
+.sitr i{position:relative;display:block;height:14px;background:var(--soft);border-radius:7px}
+.sitr i b{display:block;height:100%;background:var(--s1);border-radius:7px}
+.sitr i u{position:absolute;top:-4px;bottom:-4px;border-left:2px dashed var(--ink);opacity:.6}
+.sitr em{font-style:normal;color:var(--mute);font-size:13px}.sitr em b{color:var(--ink)}
+.tips{margin:6px 0 0;padding-left:18px}
+.reform{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.reform label{display:flex;flex-direction:column;gap:4px;font-size:14px;font-weight:600}
+.reform .wide{grid-column:1/-1}
+.btn.sm{min-height:36px;padding:4px 10px;font-size:14px}
+.ro td{vertical-align:middle}
+.rofill{margin-top:12px}.rofill summary{cursor:pointer;font-weight:700;min-height:36px;display:flex;align-items:center;gap:6px}
+#luRo button small{color:var(--mute);font-weight:400}
+#luRo button{min-height:40px}
 .lnk{border:0;background:none;padding:6px 0;min-height:36px;font-weight:700;color:var(--field);text-decoration:underline;text-underline-offset:3px;text-align:left}
 .xpbox .spchart{border:0;padding:0}.xpbox .splg{font-size:15px}
 </style>
@@ -394,6 +438,14 @@ form.ng .ck input{min-height:auto;width:20px;height:20px}
 </section>
 
 <section class="view" id="v-player"><div id="plOut"></div></section>
+
+<section class="view" id="v-roster">
+  <h2>선수단</h2>
+  <p class="small">라인업·SUB·교체로 들어간 선수는 자동으로 추가됩니다. 새로 들어온 선수는 "선수 추가"로 미리 등록해 두면, 라인업을 적을 때 이름을 고르기만 해도 번호·포지션이 채워집니다.</p>
+  <div class="row" style="margin:10px 0"><input id="roQ" class="sel" placeholder="이름·번호 검색" aria-label="선수 검색" autocomplete="off" style="flex:1;min-width:140px"><button class="btn pri" id="roAdd">+ 선수 추가</button></div>
+  <div class="tog" id="roF"></div>
+  <div id="roOut" style="margin-top:10px"></div>
+</section>
 
 <section class="view" id="v-games">
   <h2>경기 목록</h2>
@@ -420,6 +472,7 @@ form.ng .ck input{min-height:auto;width:20px;height:20px}
       <h3>우리 라인업</h3>
       <p class="small" style="margin:2px 0 0">지명타자가 없으면 타순에 P를 지정하세요. 투수 칸이 그 선수로 채워지고 잠깁니다. 지명타자(DH)를 쓰면 타순에는 DH를, 투수는 아래 투수 칸에 따로 적습니다.</p>
       <table class="lu"><thead><tr><th>타순</th><th>포지션</th><th>이름</th><th>등번호</th></tr></thead><tbody id="luBody"></tbody></table>
+      <details class="rofill" open><summary>선수단에서 고르기 <span class="small">· 누르면 빈 줄부터 채웁니다</span></summary><div class="chips" id="luRo"></div></details>
       <h3 style="margin-top:14px">SUB (후보)</h3>
       <table class="lu"><thead><tr><th></th><th>포지션</th><th>이름</th><th>등번호</th></tr></thead><tbody id="subBody"></tbody></table>
       <div class="row" style="margin-top:8px"><button type="button" class="btn" id="subAdd">SUB 줄 추가</button><span id="luWarn"></span></div>
@@ -438,6 +491,7 @@ form.ng .ck input{min-height:auto;width:20px;height:20px}
   <button data-v="log">로그</button>
   <button data-v="gloss">용어집</button>
   <button data-v="stats">누적</button>
+  <button data-v="roster">선수단</button>
   <button data-v="games">경기</button>
 </nav>
 
@@ -491,7 +545,7 @@ form.ng .ck input{min-height:auto;width:20px;height:20px}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script>window.APP_VERSION = 'v19';</script>
+<script>window.APP_VERSION = 'v20';</script>
 <script src="firebase-config.js"></script>
 <script src="engine.js"></script>
 <script src="app.js"></script>

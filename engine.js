@@ -80,7 +80,7 @@ function newState(game) {
     cells: [], grid: {}, col: [1, 0], maxCol: [0, 0], colInn: [{}, {}], lastCell: [null, null],
     slots: L, pit: game.teams.map(tm => [newP(tm.pitcher)]), pc: [0, 0],
     bat: {}, batKeys: [], count: { b: 0, s: 0 }, log: [], over: false, halfPA: 0, suggest: null, evCount: 0,
-    pseq: '', seg: [[], []], bb4: [0, 0], paN: {}, xo: 0, xoAt: {},
+    pseq: '', seg: [[], []], bb4: [0, 0], paN: {}, xo: 0, xoAt: {}, hz: 0, hEnd: {},
   };
   newSeg(S);
   return S;
@@ -104,6 +104,7 @@ function endHalf(S) {
   const t = S.half;
   S.lob[t] += [1, 2, 3].filter(b => S.bases[b]).length;
   if (S.lastCell[t] != null) S.cells[S.lastCell[t]].end = true;
+  S.hEnd[S.hz] = total(S.runs[t]); S.hz++;
   S.log.push({ kind: 'half', text: halfLabel(S.inning, S.half) + ' 종료 · 잔루 ' + [1, 2, 3].filter(b => S.bases[b]).length });
   S.bases = [null, null, null, null]; S.outs = 0; S.count = { b: 0, s: 0 }; S.halfPA = 0; S.pseq = ''; S.xo = 0; S.xoAt = {};
   if (S.half === 0) S.half = 1; else { S.half = 0; S.inning++; }
@@ -147,7 +148,7 @@ function applyPA(S, ev, game, idx) {
   const p = cur(S, t, s);
   const pk = t + ':' + s; S.paN[pk] = (S.paN[pk] || 0) + 1;
   const tr = tracked(game, t), last = ev.code === 'IBB' ? '' : (['BB', 'HBP'].includes(ev.code) ? 'B' : 'S');
-  const cell = { id: S.cells.length, t, s, col, pa: S.paN[pk], inn: S.inning, code: ev.code, text: notation(ev.code, ev.fld), adv: [], scored: false, outNo: 0, reach: 0, memo: ev.memo || '', ev: idx, who: pLabel(p), pi: S.slots[t][s].length - 1, rbi: ev.rbi || 0, seq: S.pseq, last: tr ? last : '', seg: S.seg[t].length - 1 };
+  const cell = { id: S.cells.length, t, s, col, pa: S.paN[pk], inn: S.inning, code: ev.code, text: notation(ev.code, ev.fld), adv: [], scored: false, outNo: 0, reach: 0, memo: ev.memo || '', ev: idx, who: pLabel(p), pi: S.slots[t][s].length - 1, rbi: ev.rbi || 0, seq: S.pseq, last: tr ? last : '', seg: S.seg[t].length - 1, o0: S.outs, bs: (S.bases[1] ? 1 : 0) | (S.bases[2] ? 2 : 0) | (S.bases[3] ? 4 : 0), r0: total(S.runs[t]), hz: S.hz, pp: S.pc[f], tr };
   const SG = curSeg(S); SG.cells.push(cell.id);
   if (tr && last) pitch(S, last);
   if (d.h) SG.H++; if (d.so) SG.K++; if (['BB', 'IBB', 'HBP'].includes(ev.code)) { SG.BB++; S.bb4[t]++; }
