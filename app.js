@@ -1098,18 +1098,19 @@ function vidId(u) {
   return m ? m[1] : '';
 }
 const vidDay = g => g.demo ? null : VIDS.find(v => v.date === g.meta.date) || null;
+const vidOpp = (v, g) => { const a = vidNorm(v.opp), b = vidNorm(g.teams[1 - (g.us || 0)].name); return a.length > 1 && b.length > 1 && (a.includes(b) || b.includes(a)); };
+/* 날짜를 하루 이틀 다르게 적은 경기: 상대가 같으면 제안만 함 */
+const vidNear = g => g.demo ? null : VIDS.find(v => vidOpp(v, g) && Math.abs(new Date(v.date) - new Date(g.meta.date)) <= 2 * 864e5) || null;
 function videoOf(g) {
   const m = g.meta.video; if (m === '-') return null;
   if (m) return VIDS.find(v => v.id === m) || { id: m, title: '' };
-  const v = vidDay(g); if (!v || !v.opp) return null;
-  const a = vidNorm(v.opp), b = vidNorm(g.teams[1 - (g.us || 0)].name);
-  return b.length > 1 && (a.includes(b) || b.includes(a)) ? v : null;
+  const v = vidDay(g); return v && vidOpp(v, g) ? v : null;
 }
 const vidLink = (v, cls, t) => '<a class="btn ' + cls + '" href="https://www.youtube.com/watch?v=' + esc(v.id) + '" target="_blank" rel="noopener">' + t + '</a>';
 function videoCard(g) {
-  const v = videoOf(g), d = vidDay(g);
+  const v = videoOf(g), d = vidNear(g) || vidDay(g);
   if (v) return '<div class="vid">' + vidLink(v, 'pri', '▶ 경기 영상 보기') + '<span>' + esc(v.title || '유튜브') + '</span><button class="btn" data-vid="edit">링크 바꾸기</button></div>';
-  if (d && !g.meta.video) return '<div class="vid"><button class="btn pri" data-vid="' + esc(d.id) + '">이 영상 연결</button><span>같은 날짜의 영상: ' + esc(d.title) + '</span><button class="btn" data-vid="edit">다른 링크</button></div>';
+  if (d && !g.meta.video) return '<div class="vid"><button class="btn pri" data-vid="' + esc(d.id) + '">이 영상 연결</button><span>' + (d.date === g.meta.date ? '같은 날짜의 영상: ' : '날짜는 다르지만 상대가 같은 영상: ') + esc(d.title) + '</span><button class="btn" data-vid="edit">다른 링크</button></div>';
   return '<div class="vid"><button class="btn" data-vid="edit">경기 영상 연결</button></div>';
 }
 /* 끝난 경기는 넘겨받지 않고도 링크만 바꿀 수 있음 */
