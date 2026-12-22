@@ -300,6 +300,13 @@ td.l,th.l{text-align:left}
     <li>볼 3개에서 B를 누르면 볼넷, 스트라이크 2개에서 S를 누르면 삼진 종류 선택이 바로 뜹니다.</li>
     <li>집계: T는 결과구를 포함한 모든 투구. 결과구는 볼넷·사구면 B, 나머지는 S로 셉니다(고의4구는 투구 없음). 4사구 = 볼넷+고의4구+사구.</li>
   </ul>
+  <h3>도루·주루사 구분</h3>
+  <ul class="rules">
+    <li><b>도루 뒤 악송구로 더 진루</b>: 도루 + 포수 실책. 도루 창의 "악송구로 더 진루"로 한 번에 적습니다.</li>
+    <li><b>도루 뒤 악송구를 보고 더 뛰다 아웃</b>: 도루 + 주루사. 추가 진루가 없으므로 실책이 아니고, 도루에는 성공했으므로 도루 실패도 아닙니다. 도루 창의 "더 뛰다 아웃"으로 적습니다.</li>
+    <li><b>홈스틸</b>: 성공은 도루(3루→홈), 실패는 도루 실패. 득점은 인정하고 타점은 없습니다.</li>
+    <li><b>더블스틸</b>: 모두 살면 각각 도루. 한 명이라도 아웃되면 도루 실패로 적고, 나머지 주자는 도루 없이 진루만 합니다.</li>
+  </ul>
   <h3>실책이 낀 플레이의 타점·자책</h3>
   <ul class="rules">
     <li>주자 결과의 <b>실책</b>은 "실책 때문에 더 간 것", <b>실책 없으면 아웃</b>은 "실책이 없었다면 아웃이었을 것"입니다. 포스 송구를 놓쳐 주자가 산 경우처럼 아웃 하나가 날아갔다면 <b>실책 없으면 아웃</b>을 켜세요(실책도 함께 켜집니다).</li>
@@ -621,7 +628,7 @@ body.editing .strip{background:var(--warn)}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script>window.APP_VERSION = 'v29';</script>
+<script>window.APP_VERSION = 'v30';</script>
 <script src="firebase-config.js"></script>
 <script src="engine.js"></script>
 <script src="app.js"></script>
