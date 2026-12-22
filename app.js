@@ -2341,6 +2341,54 @@ function ttoTimingHTML(list, who) {
     '<p class="small">점 안의 숫자는 같은 시점에 두 번째(세 번째) 바퀴를 맞은 경기 수입니다. 그 투수가 상대한 타순 자리를 다시 만나는 첫 타석을 두 번째 바퀴의 시작으로 봅니다. 구원 투수는 등판한 뒤 9명을 상대하면 두 번째 바퀴가 됩니다. 시작 시점은 중앙값이고, 점을 누르면 그 경기의 정확한 시점이 보입니다.</p>';
 }
 
+/* ---------- 베이스 득실: 무엇으로 베이스를 얻고 내줬나 ---------- */
+const GB = [['hit', '안타', 'var(--s1)'], ['sb', '도루', 'var(--s3)'], ['adv', '진루타·야수선택 등', 'var(--gbn)'], ['bb', '4사구', 'var(--s2)'], ['err', '실책', 'var(--s6)'], ['wp', '폭투·포일·보크', 'var(--s4)']];
+const GB_FREE = ['bb', 'err', 'wp'];
+function gbCat(code) { const d = BS.BY[code] || {}; return d.h ? 'hit' : ['BB', 'IBB', 'HBP'].includes(code) ? 'bb' : ['E', 'KE', 'CI'].includes(code) ? 'err' : ['KWP', 'KPB'].includes(code) ? 'wp' : 'adv'; }
+function gbGame(g) {
+  const S = rep(g), us = g.us || 0, mk = () => { const o = {}; GB.forEach(([k]) => o[k] = 0); return o; }, r = { g, us: mk(), them: mk(), res: gameResult(S, g) };
+  S.cells.forEach(c => {
+    const o = c.t === us ? r.us : r.them, d = BS.BY[c.code] || {};
+    if (c.reach) { const own = c.be && d.b ? Math.min(c.reach, d.b) : c.reach; o[gbCat(c.code)] += own; o.err += c.reach - own; }
+    c.adv.forEach(a => {
+      if (a.to === 'X' || a.void) return;
+      const n = a.to - a.fr, k = a.pa ? (a.e ? 'err' : gbCat((S.cells[a.ci] || {}).code)) : a.code === 'SB' ? 'sb' : a.code === 'RE' ? 'err' : ['WP', 'PB', 'BK'].includes(a.code) ? 'wp' : 'adv';
+      o[k] += n;
+    });
+  });
+  const sum = (o, ks) => ks.reduce((x, k) => x + o[k], 0);
+  r.fu = sum(r.us, GB_FREE); r.ft = sum(r.them, GB_FREE); r.diff = r.fu - r.ft;
+  return r;
+}
+const gbState = { m: 'avg' };
+function renderBases(list, boxId) {
+  const box = $(boxId); if (!box) return;
+  const rs = list.map(gbGame).filter(r => GB.some(([k]) => r.us[k] || r.them[k])), n = rs.length, st = gbState;
+  if (!n) { box.innerHTML = '<p class="small">이 범위에는 기록이 없습니다.</p>'; return; }
+  const T = { us: {}, them: {} }; ['us', 'them'].forEach(s => GB.forEach(([k]) => T[s][k] = rs.reduce((x, r) => x + r[s][k], 0)));
+  const all = s => GB.reduce((x, [k]) => x + T[s][k], 0), free = s => GB_FREE.reduce((x, k) => x + T[s][k], 0);
+  const f = v => st.m === 'avg' ? (v / n).toFixed(1) : String(v), mx = Math.max(all('us'), all('them'), 1);
+  const bar = (s, l) => '<div class="gbr"><b>' + l + '</b><div class="gbb">' + GB.map(([k, lab, c]) => { const v = T[s][k], w = v / mx * 100; if (!v) return ''; const tip = l + ' · ' + lab + ': 경기당 ' + (v / n).toFixed(1) + '베이스, 모두 ' + v + '베이스 (' + pct(v, all(s)) + ')'; return '<i data-tip="' + esc(tip) + '" title="' + esc(tip) + '" class="gb-' + k + '" style="width:' + w + '%;background:' + c + '">' + (w > 9 ? f(v) : '') + '</i>'; }).join('') + '</div><em>계 <b>' + f(all(s)) + '</b> · 거저 <b>' + f(free(s)) + '</b> (' + pct(free(s), all(s)) + ')</em></div>';
+  const dh = T.us.hit - T.them.hit, df = free('us') - free('them'), sg = v => (v > 0 ? '+' : v < 0 ? '−' : '±') + f(Math.abs(v)), unit = st.m === 'avg' ? '경기당 ' : '모두 ';
+  const wl = a => { const c = k => a.filter(r => r.res.r === k).length; return c('승') + '승 ' + c('패') + '패' + (c('무') ? ' ' + c('무') + '무' : ''); }, fin = rs.filter(r => r.res.r);
+  const P = fin.filter(r => r.diff > 0), M = fin.filter(r => r.diff < 0);
+  let h = '<div class="row" style="margin-bottom:8px">' + tgl('gb-m', [['avg', '경기당'], ['sum', '합계']], st.m) + '</div><div class="oswrap"><div class="oslg">' + GB.map(([k, l, c]) => '<span><i style="background:' + c + '"></i>' + l + '</span>').join('') + '</div>' + bar('us', '우리') + bar('them', '상대') + '</div>' +
+    '<p class="ins">안타로 얻은 베이스는 ' + unit + sg(dh) + ', 거저 얻은 베이스는 ' + unit + sg(df) + ' (우리 − 상대)</p>' +
+    (P.length + M.length ? '<p class="small">거저 얻은 베이스가 상대보다 많았던 경기 ' + (P.length ? wl(P) : '없음') + ' · 적었던 경기 ' + (M.length ? wl(M) : '없음') + '</p>' : '');
+  h += '<div class="scroll"><table class="ps" style="min-width:0;margin-top:6px"><thead><tr><th class="l">베이스를 얻은 방법</th><th>우리</th><th>상대</th><th>차이</th></tr></thead><tbody>' +
+    GB.map(([k, l]) => '<tr><td class="l">' + l + (GB_FREE.includes(k) ? ' <span class="small">거저</span>' : '') + '</td><td>' + f(T.us[k]) + '</td><td>' + f(T.them[k]) + '</td><td>' + sg(T.us[k] - T.them[k]) + '</td></tr>').join('') +
+    '<tr class="sum"><td class="l">합계</td><td>' + f(all('us')) + '</td><td>' + f(all('them')) + '</td><td>' + sg(all('us') - all('them')) + '</td></tr></tbody></table></div>';
+  const md = Math.max(1, ...rs.map(r => Math.abs(r.diff)));
+  h += '<h3 style="margin-top:16px">경기별 거저 얻은 베이스 차이</h3><div class="oswrap gbg">' + rs.slice().sort((a, b) => (b.g.meta.date || '').localeCompare(a.g.meta.date || '')).map(r => {
+    const w = Math.abs(r.diff) / md * 50, opp = r.g.teams[1 - (r.g.us || 0)].name;
+    return '<div class="gbd"><span>' + esc((r.g.meta.date || '').slice(5).replace('-', '/')) + ' ' + esc(opp) + '<small>' + (r.res.r || '진행') + ' ' + r.res.rf + ':' + r.res.ra + '</small></span><i><u style="' + (r.diff >= 0 ? 'left:50%' : 'right:50%') + ';width:' + w + '%;background:var(' + (r.diff >= 0 ? '--s3' : '--s2') + ')"></u></i><em><b>' + (r.diff > 0 ? '+' : r.diff < 0 ? '−' : '') + Math.abs(r.diff) + '</b> <small>' + r.fu + ' / ' + r.ft + '</small></em></div>';
+  }).join('') + '</div><p class="small">오른쪽(초록)은 우리가 거저 더 얻은 경기, 왼쪽(주황)은 더 내준 경기입니다. 작은 숫자는 우리 / 상대입니다.</p>' +
+    '<p class="small">타자와 주자가 나아간 베이스를 모두 셉니다. 단타는 1, 홈런은 4이고, 그때 주자가 나아간 만큼도 안타 몫입니다. <b>거저</b>는 4사구, 실책(타격방해 포함), 폭투·포일·보크로 나아간 베이스입니다. 상대의 거저 베이스는 우리 투수와 수비가 내준 것입니다.</p>';
+  box.innerHTML = h;
+  onTg(box, 'gb-m', v => { st.m = v; renderBases(list, boxId); });
+  box.querySelector('.oswrap').onclick = e => { const c = e.target.closest('[data-tip]'); if (c) toast(c.dataset.tip); };
+}
+
 /* ---------- 누적 기록 ---------- */
 const SF_KEY = 'bsk-stats-filter';
 let stF = null, stSort = { bat: ['PA', -1], pit: ['outs', -1] };
@@ -2417,7 +2465,7 @@ function pitText(p, k) {
 }
 function sorted(rows, [k, dir], val) { return rows.slice().sort((a, b) => { const x = k === 'name' ? a.name : val(a, k), y = k === 'name' ? b.name : val(b, k); return (x > y ? 1 : x < y ? -1 : 0) * dir || a.name.localeCompare(b.name); }); }
 function filteredGames() { const f = loadStF(); return allGames().filter(g => f.seasons.has(seasonOf(g)) && f.comps.has(compOf(g)) && f.stages.has(stageOf(g))).sort((a, b) => (a.meta.date || '').localeCompare(b.meta.date || '')); }
-const ST_TABS = [['tbl', '기록표'], ['spray', '타구 분포'], ['inn', '이닝별 득실'], ['cnt', '볼카운트'], ['sit', '상황별 · 득점 기대'], ['link', '타순 · 득점 연결'], ['tto', '같은 투수·타자 몇 번째']];
+const ST_TABS = [['tbl', '기록표'], ['spray', '타구 분포'], ['inn', '이닝별 득실'], ['base', '베이스 득실'], ['cnt', '볼카운트'], ['sit', '상황별 · 득점 기대'], ['link', '타순 · 득점 연결'], ['tto', '같은 투수·타자 몇 번째']];
 let stTab = (() => { try { return localStorage.getItem('bsk-st-tab') || 'tbl'; } catch (e) { return 'tbl'; } })();
 function renderStats() {
   const v = stValues(), f = loadStF();
@@ -2449,6 +2497,7 @@ function renderStats() {
   else if (stTab === 'inn') { o.innerHTML = '<p class="small">경기마다 이닝별로 몇 점을 내고 몇 점을 줬는지 보여 줍니다. 어느 이닝에 강하고 약한지 찾는 데 씁니다.</p><div id="stInn"></div>'; renderInn(list, 'stInn'); }
   else if (stTab === 'cnt') { o.innerHTML = '<p class="small">투구를 S·B·F로 기록한 타석으로 볼카운트별 결과를 봅니다. 기본은 우리 투수 기준이고, 공격 때도 투구를 기록했다면 우리 타자 기준도 볼 수 있습니다.</p><div id="stCnt"></div>'; renderCount(list, 'stCnt'); }
   else if (stTab === 'sit') { o.innerHTML = '<div id="stSit"></div>'; renderSit(list, 'stSit'); }
+  else if (stTab === 'base') { o.innerHTML = '<p class="small">안타로 번 베이스와 볼넷·실책·폭투로 거저 얻거나 내준 베이스를 나눠 봅니다. 맞아서 졌는지, 거저 줘서 졌는지 찾는 데 씁니다.</p><div id="stBase"></div>'; renderBases(list, 'stBase'); }
   else if (stTab === 'tto') { o.innerHTML = '<p class="small">한 경기 안에서 같은 투수(공격) 또는 같은 타자(수비)를 몇 번째 만나는지에 따른 성적입니다. 타순이 한 바퀴 돈 뒤 투수가 약해지는지, 타자가 투수에 적응하는지 봅니다.</p><div id="stTto"></div>'; renderTTO(list, 'stTto'); }
   else if (stTab === 'link') { o.innerHTML = '<p class="small">타순을 짤 때 참고하는 화면입니다. 선두타자 출루가 득점으로 얼마나 이어지는지, 누가 누구를 불러들였는지 봅니다.</p><div id="stLink"></div>'; renderLink(list, 'stLink'); }
 }

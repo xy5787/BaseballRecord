@@ -400,7 +400,7 @@ form.ng .ck input{min-height:auto;width:20px;height:20px}
 .spbar i b{display:block;height:100%;background:var(--field)}
 .spbar em{font-style:normal;color:var(--mute);font-size:13px}
 .oswrap{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
-.oswrap,.sit{--s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00b894,#00a888);--s4:light-dark(#f2a600,#d28e05)}
+.oswrap,.sit{--s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00b894,#00a888);--s4:light-dark(#f2a600,#d28e05);--s6:light-dark(#6a4ce2,#9887ef);--gbn:light-dark(#b9c0bc,#8f9994)}
 .ossvg{display:block}
 .osg{stroke:var(--line);stroke-width:1}.osa{stroke:var(--mute);stroke-width:1}
 .ost{font-size:12px;fill:var(--mute)}.osx{font-size:14px;font-weight:700;fill:var(--ink)}.osv{font-size:12px;font-weight:700;fill:var(--ink)}
@@ -507,6 +507,17 @@ body.editing .strip{background:var(--warn)}
 @media (max-width:520px){.sitr.ttr,.sitr.lor{grid-template-columns:78px minmax(0,1fr);}.sitr.ttr em,.sitr.lor em{grid-column:1/-1}}
 .pcrow{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;border-top:1px dashed var(--warn);padding-top:8px}
 .pcrow em{font-style:normal}
+.gbr{display:grid;grid-template-columns:44px minmax(0,1fr) 190px;gap:10px;align-items:center;margin:12px 0}
+.gbb{display:flex;gap:2px;height:40px}
+.gbb i{display:flex;align-items:center;justify-content:center;font-style:normal;font-weight:700;font-size:14px;color:#121a15;border-radius:3px;min-width:3px;cursor:pointer;overflow:hidden}
+.gbb .gb-hit,.gbb .gb-err{color:#fff}
+.gbr em{font-style:normal;font-size:13px;color:var(--mute)}.gbr em b{color:var(--ink)}
+.gbd{display:grid;grid-template-columns:150px minmax(0,1fr) 84px;gap:10px;align-items:center;min-height:32px;font-size:14px}
+.gbd small{color:var(--mute);margin-left:6px;font-size:12px}
+.gbd i{position:relative;height:16px;background:linear-gradient(var(--mute),var(--mute)) center/1px 100% no-repeat}
+.gbd u{position:absolute;top:0;bottom:0;border-radius:3px}
+.gbd em{font-style:normal;white-space:nowrap}
+@media (max-width:520px){.gbr{grid-template-columns:36px minmax(0,1fr)}.gbr em{grid-column:2}.gbd{grid-template-columns:104px minmax(0,1fr) 76px;gap:6px}.gbd span small{display:block;margin:0}}
 .lnk{border:0;background:none;padding:6px 0;min-height:36px;font-weight:700;color:var(--field);text-decoration:underline;text-underline-offset:3px;text-align:left}
 .xpbox .spchart{border:0;padding:0}.xpbox .splg{font-size:15px}
 </style>
@@ -628,7 +639,7 @@ body.editing .strip{background:var(--warn)}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script>window.APP_VERSION = 'v30';</script>
+<script>window.APP_VERSION = 'v31';</script>
 <script src="firebase-config.js"></script>
 <script src="engine.js"></script>
 <script src="app.js"></script>
