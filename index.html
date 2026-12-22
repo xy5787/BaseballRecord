@@ -308,7 +308,7 @@ td.l,th.l{text-align:left}
     <div id="pcFix" class="editbar" hidden></div>
     <div class="recgrid">
       <div id="sheetCol">
-        <div class="sheetbar"><button class="btn pri ph" id="bBack">입력으로</button><div class="tg" id="sheetTab"></div><div id="noteBox"></div><span id="liveTag"></span></div>
+        <div class="sheetbar"><button class="btn pri ph" id="bBack">입력으로</button><div class="tg" id="sheetTab"></div><div id="noteBox"></div><span id="vidBox"></span><span id="liveTag"></span></div>
         <div class="sheetbox" id="liveSheet"></div>
       </div>
       <div class="dock">
@@ -498,6 +498,11 @@ form.ng .ck input{min-height:auto;width:20px;height:20px}
 .stt th:first-child,.stt td:first-child{text-align:left;position:sticky;left:0;background:var(--bg);padding-left:0}
 .stt.all{font-size:var(--t2)}.stt.all th,.stt.all td{padding-inline:8px}
 .stt .lnk{font-size:inherit;font-weight:700;text-decoration:none;color:var(--ink);min-height:0;padding:0}
+a.btn:not(.pri){color:var(--ink)}
+a.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;white-space:nowrap}
+#vidBox:empty{display:none}
+.vid{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:16px 0}
+.vid span{flex:1 1 200px;font-size:15px;color:var(--mute)}
 .kpi{display:flex;flex-wrap:wrap;gap:8px 32px;margin:16px 0 4px;align-items:baseline}
 .kpi div{display:flex;flex-direction:column}
 .kpi b{font-size:clamp(26px,5vw,38px);line-height:1.05}
@@ -798,7 +803,7 @@ form.ng input,form.ng select,.sel,.sh input,.sh select{padding-block:8px}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script>window.APP_VERSION = 'v32';</script>
+<script>window.APP_VERSION = 'v33';</script>
 <script src="firebase-config.js"></script>
 <script src="engine.js"></script>
 <script src="app.js"></script>

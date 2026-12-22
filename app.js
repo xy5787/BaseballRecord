@@ -284,6 +284,7 @@ function renderRec() {
       (overrideSlot != null ? '<div class="n2" style="color:var(--warn)">타순 직접 지정</div>' : '') +
       (tr ? '<div class="n2' + (sq.length > 6 ? ' many' : '') + '"><b>' + S.count.b + '볼 ' + S.count.s + '스트</b>' + sq.split('').map(ch => '<span class="pc ' + ch + '">' + esc(isKBO() ? SEQK[ch] || ch : teamSeq(ch)) + '</span>').join('') + '<span>' + (sq ? '다음 ' + (sq.length + 1) + '구째' : '첫 공') + '</span></div>' : '');
   }
+  const vd = S.over && videoOf(G); $('vidBox').innerHTML = vd ? vidLink(vd, '', '▶ 영상') : '';
   $('innStrip').innerHTML = innStrip(t);
   $('pitchRow').hidden = !tr;
   const runs = [1, 2, 3].some(b => S.bases[b]);
@@ -1053,9 +1054,78 @@ const ip = o => Math.floor(o / 3) + (o % 3 ? '.' + (o % 3) : '');
 const avg = (h, ab) => ab ? (h / ab).toFixed(3).replace(/^0/, '') : '-';
 function pcell(t, i, p, k) { if (k === 'IP') return ip(p.outs); if (['NP', 'PS', 'PB'].includes(k) && !BS.tracked(G, 1 - t)) return '-'; if (k === 'ER') return erOf(G, t, i, p); if (k === 'ERA') return era7(erOf(G, t, i, p), p.outs); return p[k]; }
 function batRows(t) { return S.batKeys.map(k => S.bat[k]).filter(b => b.t === t).sort((a, b) => a.s - b.s); }
+/* ---------- 경기 영상(유튜브 @skku_class) ----------
+   g.meta.video: 직접 연결한 영상 ID, '-'는 연결 해제. 없으면 아래 목록에서 날짜와 상대가 모두 맞는 영상을 씀 */
+const VIDS = `2026-12-19|CwHRGltVvK8|아가리|2026.12.19. SBC 4강 vs아가리
+2026-12-13|LPva3eHxPjA|에코스|2026.12.13. SBC 11차전 vs에코스
+2026-12-12|ydS9OX-gNPE|아도니스|2026.12.12. SBC 10차전 vs아도니스
+2026-11-15|m3B3gG2KILg|루키스|2026.11.15. 난지야구장 연습경기 vs루키스
+2026-11-14|fYHdEhUzyq8|아가리|2026.11.14. SBC 9차전 vs아가리
+2026-08-30|vFaTkFXP00s|글로볼|2026.08.30. SBC 8차전 vs글로볼
+2026-08-23|UYagd59teVk|파이어뱃|2026.08.23. 하계교류전 결승 vs파이어뱃
+2026-08-15|aixBXyRFuog|글로볼|2026.08.15. 하계교류전 4강 vs글로볼
+2026-07-26|4sKMkMg2Cz0|제니스|2026.07.26. 하계교류전 예선 2R vs제니스
+2026-07-11|KzJTy6D9dqY|아가리|2026.07.11. 하계교류전 예선 1R vs아가리
+2026-06-07|A8vUHxMcm_I|아가리|2026.06.07. SBC 7차전 vs아가리
+2026-06-03|fbb7BScEQwg|비즈볼|2026.06.03. SBC 6차전 vs비즈볼
+2026-05-17|kHHsgk2uSjE|킹고|2026.05.17. SBC 5차전 vs킹고
+2026-05-04|gyI41877H7w|제니스|2026.05.04. 킹고배 예선 2차전 vs제니스
+2026-04-19|azj4agrhTnk|제니스|2026.04.19. SBC 4차전 vs제니스
+2026-03-28|EXoa2uR0ksg|아도니스|2026.03.28. SBC 3차전 vs아도니스
+2026-03-21|7Indb4pHrcE|에코스|2026.03.21. SBC 2차전 vs에코스
+2025-12-14|2IRARCOLJw4|아가리|20251214 SBC PO 4강(vs 아가리)
+2025-08-31|KHab7UpgtaM|아도니스|20250831 SBC 7R(vs 아도니스)
+2025-08-10|AFKOo8I7Y8g|비즈볼|20250810 하계리그 PO 4강(vs 비즈볼)
+2025-08-03|oMB8XloME9Q|제니스|20250803 하계리그 PO 와일드카드(vs 제니스)
+2025-07-26|G_bcNlqUeo4|아가리|20250726 하계리그 예선 2R(vs 아가리)
+2025-07-06|Zf7FJ-jTbPQ|에코스|20250706 하계리그 예선 1R(vs 에코스)
+2025-06-08|NXRC7qAX59o|글로볼|20250608 SBC 6R(vs 글로볼)
+2025-06-06|4NZuYX4Pb6I|제니스|20250606 SBC 5R(vs 제니스)
+2025-05-27|CcFKN8XXiEI||25.05.27 클래스 청백전 Team 임재현 vs Team 정현우
+2025-04-27|zVzyft_pfg0|비즈볼|20250427 SBC 4R(vs 비즈볼)
+2025-03-29|6j_tRuyVLog|에코스|20250329 SBC 3R(vs에코스)
+2025-03-16|OdZOGLXHpuk|킹고|20250316 SBC 2R(vs 킹고 야구반)
+2025-03-09|iD8y0p2lpIs|아가리|20250309 SBC 1R(vs 아가리)
+2024-06-06|hR3uMO_TdGk|고미네즈|20240606 SBC 7R(vs 고미네즈)
+2024-06-03|uWl0tzvArUM|비즈볼|20240603 SBC 4R(vs 비즈볼)
+2024-04-10|vRLSdY2XZX4|글로볼|20240410 SBC 3R(vs 글로볼)
+2024-03-30|opgsgOqzIrE|에코스|20240330 SBC 2R(vs 에코스)
+2024-03-10|K6_unV8Q58w|아도니스|20240310 SBC 리그 1R(vs 아도니스)`.split('\n').map(l => { const [date, id, opp, title] = l.split('|'); return { date, id, opp, title }; });
+const vidNorm = s => String(s || '').replace(/\s|야구부|야구반|야구단/g, '').toLowerCase();
+function vidId(u) {
+  const s = String(u || '').trim();
+  const m = /(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:live\/|shorts\/|embed\/|(?:watch)?\?(?:[^#\s]*&)?v=|watch\/?\?(?:[^#\s]*&)?v=))([\w-]{11})(?![\w-])/.exec(s);
+  return m ? m[1] : '';
+}
+const vidDay = g => g.demo ? null : VIDS.find(v => v.date === g.meta.date) || null;
+function videoOf(g) {
+  const m = g.meta.video; if (m === '-') return null;
+  if (m) return VIDS.find(v => v.id === m) || { id: m, title: '' };
+  const v = vidDay(g); if (!v || !v.opp) return null;
+  const a = vidNorm(v.opp), b = vidNorm(g.teams[1 - (g.us || 0)].name);
+  return b.length > 1 && (a.includes(b) || b.includes(a)) ? v : null;
+}
+const vidLink = (v, cls, t) => '<a class="btn ' + cls + '" href="https://www.youtube.com/watch?v=' + esc(v.id) + '" target="_blank" rel="noopener">' + t + '</a>';
+function videoCard(g) {
+  const v = videoOf(g), d = vidDay(g);
+  if (v) return '<div class="vid">' + vidLink(v, 'pri', '▶ 경기 영상 보기') + '<span>' + esc(v.title || '유튜브') + '</span><button class="btn" data-vid="edit">링크 바꾸기</button></div>';
+  if (d && !g.meta.video) return '<div class="vid"><button class="btn pri" data-vid="' + esc(d.id) + '">이 영상 연결</button><span>같은 날짜의 영상: ' + esc(d.title) + '</span><button class="btn" data-vid="edit">다른 링크</button></div>';
+  return '<div class="vid"><button class="btn" data-vid="edit">경기 영상 연결</button></div>';
+}
+/* 끝난 경기는 넘겨받지 않고도 링크만 바꿀 수 있음 */
+function setVideo(g, id) { const go = () => { g.meta.video = id; save(g); closeSheet(); renderAll(); toast(id === '-' ? '영상 연결을 해제했습니다' : '영상을 연결했습니다'); }; if (rep(g).over) go(); else guard(g, go); }
+function openVideoEdit(g) {
+  const v = videoOf(g);
+  openSheet('경기 영상', g.meta.date + ' vs ' + g.teams[1 - (g.us || 0)].name,
+    '<div class="sec"><b>유튜브 주소</b><input id="vdU" type="url" inputmode="url" autocomplete="off" placeholder="https://youtu.be/..." value="' + (v ? 'https://youtu.be/' + esc(v.id) : '') + '"><p class="small" id="vdE" role="alert"></p></div>' +
+    '<div class="foot"><button class="btn" data-close>취소</button>' + (v ? '<button class="btn" id="vdX">연결 해제</button>' : '') + '<button class="btn pri" id="vdOk">저장</button></div>');
+  $('vdOk').onclick = () => { const id = vidId($('vdU').value); if (!id) { $('vdE').textContent = '유튜브 영상 주소가 아닙니다. 영상의 공유 버튼에서 복사한 주소를 붙여 넣어 주세요.'; $('vdU').focus(); return; } setVideo(g, id); };
+  if (v) $('vdX').onclick = () => setVideo(g, '-');
+}
+
 function renderBox() {
   if (!G) { $('box').innerHTML = '<p class="small">경기를 먼저 고르세요.</p>'; return; }
-  let h = '<div class="scroll">' + lineSmall() + '</div>' + pitchInnHTML();
+  let h = '<div class="scroll">' + lineSmall() + '</div>' + videoCard(G) + pitchInnHTML();
   [0, 1].forEach(t => {
     const rows = batRows(t), sum = k => rows.reduce((x, r) => x + r[k], 0);
     h += '<h3>' + esc(G.teams[t].name) + ' 타격</h3><div class="scroll"><table><thead><tr><th>타순</th><th class="l">선수</th>' + BCOL.map(c => '<th>' + c[1] + '</th>').join('') + '<th>타율</th></tr></thead><tbody>' +
@@ -1105,6 +1175,7 @@ function defTable(t) {
 }
 $('bXp').onclick = () => openExport(false);
 $('v-box').addEventListener('click', async e => {
+  const vb = e.target.closest('[data-vid]'); if (vb && G) { vb.dataset.vid === 'edit' ? openVideoEdit(G) : setVideo(G, vb.dataset.vid); return; }
   const b = e.target.closest('[data-x]'); if (!b || !G) return;
   const x = b.dataset.x, base = G.meta.date + '_' + G.teams[0].name + '_vs_' + G.teams[1].name;
   if (x === 'off') copy(tsv(offTable(US())), '공격 시트');
@@ -1286,7 +1357,7 @@ $('ngComp').onchange = () => { const v = $('ngComp').value; $('ngCompXL').hidden
 function gameResult(S, g) { const us = g.us || 0, rf = BS.total(S.runs[us]), ra = BS.total(S.runs[1 - us]); return { rf, ra, r: !S.over ? '' : rf > ra ? '승' : rf < ra ? '패' : '무' }; }
 let openFolds = null;
 function renderGames() {
-  $('storeNote').textContent = fbMode ? (fbUser ? '팀 서버에 저장됩니다(' + fbUser.email + '). 팀원 기기에도 바로 보입니다. 한 경기는 한 기기에서만 기록하세요.' : '로그인하지 않아 이 기기에만 저장됩니다. 위쪽 초록 띠의 저장 상태 버튼을 눌러 로그인하세요.') : db ? '팀 공유 저장소에 저장됩니다. 이 페이지를 공유받은 팀원도 같은 목록을 봅니다. 한 경기는 한 기기에서만 기록하세요.' : '지금은 이 기기(브라우저)에만 저장됩니다. 경기가 끝나면 각 경기의 "보내기"를 눌러 복사한 내용을 기록 담당에게 카톡 등으로 보내 주세요. 받은 사람은 "백업 불러오기"에 붙여 넣으면 됩니다.';
+  $('storeNote').textContent = fbMode ? (fbUser ? '팀 서버에 저장됩니다(' + fbUser.email + '). 팀원 기기에도 바로 보입니다. 한 경기는 한 기기에서만 기록하세요.' : '로그인하지 않아 이 기기에만 저장됩니다. 위쪽의 저장 상태 버튼을 눌러 로그인하세요.') : db ? '팀 공유 저장소에 저장됩니다. 이 페이지를 공유받은 팀원도 같은 목록을 봅니다. 한 경기는 한 기기에서만 기록하세요.' : '지금은 이 기기(브라우저)에만 저장됩니다. 경기가 끝나면 각 경기의 "보내기"를 눌러 복사한 내용을 기록 담당에게 카톡 등으로 보내 주세요. 받은 사람은 "백업 불러오기"에 붙여 넣으면 됩니다.';
   if (window.APP_VERSION) $('storeNote').textContent += ' · 앱 버전 ' + window.APP_VERSION;
   fillCompForm();
   const list = Object.values(games).sort((a, b) => (b.meta.date || '').localeCompare(a.meta.date || '') || (b.updated || 0) - (a.updated || 0));
@@ -1298,10 +1369,10 @@ function renderGames() {
     const [season, comp] = k.split('|'); let W = 0, L = 0, D = 0;
     const items = gs.map(g => {
       const s = rep(g), us = g.us || 0, res = gameResult(s, g); if (res.r === '승') W++; if (res.r === '패') L++; if (res.r === '무') D++;
-      const st = stageOf(g);
+      const st = stageOf(g), vd = videoOf(g);
       const live = lockedByOther(g) && !s.over && Date.now() - (g.lock.at || 0) < 30 * 60000;
       return '<li class="' + (G && g.id === G.id ? 'cur' : '') + '"><div class="t"><b>' + (live ? '<span class="chip po">기록 중 · ' + esc(g.lock.who || '다른 기기') + '</span>' : '') + (st ? '<span class="chip' + (st !== '정규리그' && st !== '예선' ? ' po' : '') + '">' + esc(st) + '</span>' : '') + esc(g.meta.date) + ' vs ' + esc(g.teams[1 - us].name) + (g.demo ? ' · 예시' : '') + '</b><span class="small">' + (us ? '말공' : '초공') + (g.meta.league ? ' · ' + esc(g.meta.league) : '') + ' · ' + res.rf + ' : ' + res.ra + ' ' + (s.over ? res.r : BS.halfLabel(s.inning, s.half) + ' 진행 중') + '</span></div>' +
-        '<button class="btn pri" data-open="' + esc(g.id) + '">열기</button>' + (g.demo ? '' : '<button class="btn" data-send="' + esc(g.id) + '">보내기</button>') + '<button class="btn" data-comp="' + esc(g.id) + '">대회 변경</button><button class="btn" data-del="' + esc(g.id) + '">삭제</button></li>';
+        '<button class="btn pri" data-open="' + esc(g.id) + '">열기</button>' + (vd ? vidLink(vd, '', '영상') : '') + (g.demo ? '' : '<button class="btn" data-send="' + esc(g.id) + '">보내기</button>') + '<button class="btn" data-comp="' + esc(g.id) + '">대회 변경</button><button class="btn" data-del="' + esc(g.id) + '">삭제</button></li>';
     }).join('');
     return '<li style="display:block;border:0;padding:0"><details class="fold" data-fold="' + esc(k) + '"' + (openFolds.has(k) ? ' open' : '') + '><summary><b>' + esc(season) + ' · ' + esc(comp) + '</b><span class="rec">' + gs.length + '경기 · ' + W + '승 ' + L + '패' + (D ? ' ' + D + '무' : '') + '</span><button class="btn" data-foldstat="' + esc(k) + '">누적 보기</button></summary><ul class="gl">' + items + '</ul></details></li>';
   }).join('');
