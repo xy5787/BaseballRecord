@@ -19,3 +19,7 @@ https://xy5787.github.io/BaseballRecord/ (Settings → Pages에서 main / (root)
 - 설정: `firebase-config.js` (공개되어도 되는 값), 보안 규칙: `firestore.rules`
 - 권한: 로그인한 사람은 누구나 기록·열람 가능
 - 앱 위쪽 초록 띠의 저장 상태 버튼 → 로그인(Google 또는 이메일)
+
+## 개인 기록 페이지
+- `my.html`, `my.js` : 내 타석마다 주자·아웃과 공 하나하나의 결과를 적는 별도 페이지 (https://xy5787.github.io/BaseballRecord/my.html)
+- 기록은 기기와 `me/{내 계정}` 아래에 저장되고 본인만 볼 수 있습니다. `firestore.rules`를 콘솔에 다시 붙여 넣어야 서버 저장이 켜집니다.
