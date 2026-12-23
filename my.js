@@ -11,6 +11,12 @@ const PADS = [['hit', '안타·출루', ['1B', '2B', '3B', 'HR', 'BB', 'HBP', 'I
 const PN = { B: '볼', S: '스트라이크', M: '헛스윙', F: '파울', X: '타격', H: '사구' }, PS = { B: 'B', S: 'S', M: '헛', F: 'F', X: '타', H: '사' };
 const TYPES = ['직구', '슬라이더', '커브', '체인지업', '투심·싱커', '스플리터', '기타'];
 const COMP = ['SBC', '킹고배', '하계교류전', '연습경기', '청백전'];
+/* 타구: 질(q), 종류(bt), 빠져나간 곳(gap), 타구 메모(qm) */
+const QS = ['하드힛', '정타', '보통', '빗맞음'], BTS = ['땅볼', '라이너', '뜬공', '번트'];
+const BTC = { GO: '땅볼', DP: '땅볼', TP: '', LO: '라이너', FO: '뜬공', FF: '뜬공', IFF: '뜬공', SF: '뜬공', SH: '번트' };
+/* 코드: [표시, 그림 글자, x, y, 기본 외야수, 방향] */
+const GAPS = { L3: ['3루 선상', '3루선', .08, .47, '7', 0], G56: ['3-유간', '3-유간', .2, .345, '7', 0], G46: ['2-유간', '2-유간', .5, .295, '8', 2], G34: ['1-2간', '1-2간', .8, .345, '9', 4], L1: ['1루 선상', '1루선', .92, .47, '9', 4], G78: ['좌중간', '좌중간', .333, .14, '', 1], G89: ['우중간', '우중간', .667, .14, '', 3] };
+const gapTx = p => p.gap && GAPS[p.gap] ? GAPS[p.gap][0] : '';
 const isBB = c => c === 'BB' || c === 'IBB', isK = c => !!BY[c].so, isBat = c => !isBB(c) && !isK(c) && c !== 'HBP' && c !== 'CI';
 
 /* ---------- 저장: 이 기기 + (로그인하면) 본인만 볼 수 있는 서버 공간 ---------- */
@@ -166,7 +172,7 @@ function gameTable(list) {
       h += '<tr><td class="nm">' + (r ? '<small>이어서</small>' : esc(g.date.slice(2).replace(/-/g, '.')) + '<small>vs ' + esc(g.opp || '상대') + '</small><small>' + esc([g.team, g.comp].filter(Boolean).join(' · ')) + '</small>' + (g.res ? '<small>' + esc(g.res) + '</small>' : '')) + '</td>';
       for (let i = r * N; i < (r + 1) * N; i++) {
         const p = g.pas[i];
-        h += p ? '<td class="c' + (ed === p.id ? ' now' : '') + '" tabindex="0" role="button" data-pa="' + esc(g.id + '|' + p.id) + '"><small>' + p.inn + '회 ' + ['무', '1', '2'][p.outs] + '사</small>' + miniB(p.bs) + '<b>' + esc(paText(p)).replace(/→/g, '→<wbr>') + '</b><div>' + seqHTML(p) + '</div><small>' + side(p) + '</small></td>' : '<td></td>';
+        h += p ? '<td class="c' + (ed === p.id ? ' now' : '') + '" tabindex="0" role="button" data-pa="' + esc(g.id + '|' + p.id) + '"><small>' + p.inn + '회 ' + ['무', '1', '2'][p.outs] + '사</small>' + miniB(p.bs) + '<b>' + esc(paText(p)).replace(/→/g, '→<wbr>') + '</b>' + (gapTx(p) || p.q ? '<small>' + [gapTx(p), p.q].filter(Boolean).join(' ') + '</small>' : '') + '<div>' + seqHTML(p) + '</div><small>' + side(p) + '</small></td>' : '<td></td>';
       }
       h += '</tr>';
     }
@@ -207,7 +213,7 @@ function vStat() {
     const m = Q.length / tr.length, sd = Math.sqrt(tr.reduce((x, p) => x + (p.ps.length - m) ** 2, 0) / Math.max(1, tr.length - 1)), e = 1.96 * sd / Math.sqrt(tr.length);
     h += '<div class="mt"><span>타석당 투구 수</span><b>' + m.toFixed(1) + '개</b><div></div><small>' + (tr.length > 1 ? Math.max(1, m - e).toFixed(1) + '~' + (m + e).toFixed(1) + '개 · ' : '') + '타석 ' + tr.length + '</small></div>' + met('스윙', sw.length, Q.length, '공') + met('스윙 중 헛스윙', wh.length, sw.length, '스윙') + met('초구 스윙', fp.filter(p => isSw(p.r)).length, fp.length, '타석');
   }
-  h += met('볼넷', s.BB, s.PA, '타석') + met('삼진', s.SO, s.PA, '타석') + met('정타', bt.filter(p => p.q === '정타').length, bt.length, '타구');
+  h += met('볼넷', s.BB, s.PA, '타석') + met('삼진', s.SO, s.PA, '타석') + met('하드힛', bt.filter(p => p.q === '하드힛').length, bt.length, '타구') + met('정타 이상 (하드힛 포함)', bt.filter(p => p.q === '하드힛' || p.q === '정타').length, bt.length, '타구');
   h += '<p class="small">점이 기록된 값이고, 막대와 옆의 숫자가 우연을 감안한 95% 범위입니다. 막대가 길수록 아직 믿기 이릅니다. 상대 투수 수준의 차이는 반영하지 않았습니다.' + (P.length > tr.length ? ' 투구가 없거나 일부만 있는 ' + (P.length - tr.length) + '타석은 투구 지표에서 뺐습니다.' : '') + '</p>';
   if (Q.length) {
     const half = tr.slice().sort((x, y) => { const a = own.get(x), b = own.get(y); return a.date.localeCompare(b.date) || (a.made || 0) - (b.made || 0) || a.pas.indexOf(x) - b.pas.indexOf(y); }), early = new Set(half.slice(0, half.length >> 1));
@@ -219,10 +225,12 @@ function vStat() {
   h += '<h3>성적</h3>' + sg('gr', GR.map((g, i) => [i, g[0]]), grp) + '<div id="slash">' + tbl([''].concat(ks.map(k => HN[k])), (ts.length > 1 && !fl.t ? ts.map(t => [t, gs.filter(g => g.team === t).flatMap(g => g.pas)]).filter(x => x[1].length).map(([t, l]) => line(t, stat(l))) : []).concat([line(gs.length + '경기', s, true)])) + '</div>' +
     (grp === 0 && wa && wo ? '<p class="small">95% 범위: 타율 ' + f3(wa[0]) + '~' + f3(wa[1]) + ', 출루율 ' + f3(wo[0]) + '~' + f3(wo[1]) + '</p>' : '');
   /* 상황별: 비율 대신 타석을 하나씩 돌아보는 목록 */
-  const lc = p => cnt(ended(p.ps) ? p.ps.slice(0, -1) : p.ps), SIT = [['득점권', P.filter(p => p.bs & 6)], ['만루', P.filter(p => p.bs === 7)], ['주자 있음', P.filter(p => p.bs)], ['주자 없음', P.filter(p => !p.bs)], ['무사', P.filter(p => p.outs === 0)], ['1사', P.filter(p => p.outs === 1)], ['2사', P.filter(p => p.outs === 2)], ['초구에 끝난 타석', tr.filter(p => p.ps.length === 1)], ['2스트라이크까지 간 타석', tr.filter(p => lc(p).s === 2)], ['좌투수', P.filter(p => p.hand === 'L')], ['우투수', P.filter(p => p.hand === 'R')]];
-  h += '<h3>상황별 복기</h3><p class="small">표본이 작아 비율은 보여주지 않습니다. 상황을 누르면 그 타석들이 펼쳐지고, 타석을 누르면 공 하나하나를 볼 수 있습니다.</p>' + SIT.filter(x => x[1].length).map(([n, l]) => { const t = stat(l); return '<details class="rv"><summary><span>' + n + '</span><small>' + t.PA + '타석 ' + t.H + '안타' + (t.BB + t.HBP ? ' 4사구 ' + (t.BB + t.HBP) : '') + (t.SO ? ' 삼진 ' + t.SO : '') + '</small></summary>' + l.map(p => { const g = own.get(p); return '<button type="button" class="ri" data-pa="' + esc(g.id + '|' + p.id) + '"><span><small>' + esc(g.date.slice(2).replace(/-/g, '.')) + ' vs ' + esc(g.opp || '상대') + '</small>' + p.inn + '회 ' + ['무', '1', '2'][p.outs] + '사 ' + miniB(p.bs) + ' ' + baseTx(p.bs) + '</span><span class="re"><b>' + esc(paText(p)) + '</b>' + (p.ps.length ? seqHTML(p) : '<small>투구 없음</small>') + '</span></button>'; }).join('') + '</details>'; }).join('');
-  const dir = { 5: 0, 6: 0, 7: 0, 1: 1, 2: 1, 8: 1, 3: 2, 4: 2, 9: 2 }, hitP = P.filter(p => isBat(p.code) && p.fld), zs = Q.filter(p => p.z != null);
-  if (hitP.length || zs.length) h += '<div class="ag">' + (hitP.length ? '<section><h3>타구 방향</h3>' + tbl(['', '타구', '안타'], ['왼쪽', '가운데', '오른쪽'].map((n, i) => { const l = hitP.filter(p => dir[p.fld[0]] === i); return [n, l.length, l.filter(p => BY[p.code].h).length]; })) + '<p class="small">처음 공을 잡은 수비수 기준입니다.</p></section>' : '') +
+  const lc = p => cnt(ended(p.ps) ? p.ps.slice(0, -1) : p.ps), SIT = [['득점권', P.filter(p => p.bs & 6)], ['만루', P.filter(p => p.bs === 7)], ['주자 있음', P.filter(p => p.bs)], ['주자 없음', P.filter(p => !p.bs)], ['무사', P.filter(p => p.outs === 0)], ['1사', P.filter(p => p.outs === 1)], ['2사', P.filter(p => p.outs === 2)], ['초구에 끝난 타석', tr.filter(p => p.ps.length === 1)], ['2스트라이크까지 간 타석', tr.filter(p => lc(p).s === 2)], ['잘 맞았는데 아웃', bt.filter(p => (p.q === '하드힛' || p.q === '정타') && !BY[p.code].b)], ['잘 맞지 않은 안타', bt.filter(p => (p.q === '보통' || p.q === '빗맞음') && BY[p.code].h)], ['좌투수', P.filter(p => p.hand === 'L')], ['우투수', P.filter(p => p.hand === 'R')]];
+  h += '<h3>상황별 복기</h3><p class="small">표본이 작아 비율은 보여주지 않습니다. 상황을 누르면 그 타석들이 펼쳐지고, 타석을 누르면 공 하나하나를 볼 수 있습니다.</p>' + SIT.filter(x => x[1].length).map(([n, l]) => { const t = stat(l); return '<details class="rv"><summary><span>' + n + '</span><small>' + t.PA + '타석 ' + t.H + '안타' + (t.BB + t.HBP ? ' 4사구 ' + (t.BB + t.HBP) : '') + (t.SO ? ' 삼진 ' + t.SO : '') + '</small></summary>' + l.map(p => { const g = own.get(p); return '<button type="button" class="ri" data-pa="' + esc(g.id + '|' + p.id) + '"><span><small>' + esc(g.date.slice(2).replace(/-/g, '.')) + ' vs ' + esc(g.opp || '상대') + '</small>' + p.inn + '회 ' + ['무', '1', '2'][p.outs] + '사 ' + miniB(p.bs) + ' ' + baseTx(p.bs) + '</span><span class="re"><b>' + esc(paText(p)) + '</b>' + (gapTx(p) || p.q || p.qm ? '<small>' + esc([gapTx(p), p.bt, p.q, p.qm].filter(Boolean).join(' · ')) + '</small>' : '') + (p.ps.length ? seqHTML(p) : '<small>투구 없음</small>') + '</span></button>'; }).join('') + '</details>'; }).join('');
+  const dir = { 5: 0, 6: 0, 7: 0, 1: 2, 2: 2, 8: 2, 3: 4, 4: 4, 9: 4 }, dz = p => p.gap && GAPS[p.gap] ? GAPS[p.gap][5] : p.fld ? dir[p.fld[0]] : null, hitP = P.filter(p => isBat(p.code) && dz(p) != null), zs = Q.filter(p => p.z != null), ty = P.filter(p => isBat(p.code) && p.bt), gp = P.filter(p => gapTx(p)), H = l => l.filter(p => BY[p.code].h).length, hh = l => l.filter(p => p.q === '하드힛').length;
+  if (hitP.length || zs.length || ty.length) h += '<div class="ag">' + (ty.length ? '<section><h3>타구 종류</h3>' + tbl(['', '타구', '하드힛', '안타'], BTS.map(n => [n, ty.filter(p => p.bt === n)]).filter(x => x[1].length).map(([n, l]) => [n, l.length, hh(l), H(l)])) + '</section>' : '') +
+    (hitP.length ? '<section><h3>타구 방향</h3>' + tbl(['', '타구', '하드힛', '안타'], ['왼쪽', '좌중간', '가운데', '우중간', '오른쪽'].map((n, i) => [n, hitP.filter(p => dz(p) === i)]).filter(x => x[1].length).map(([n, l]) => [n, l.length, hh(l), H(l)])) + '<p class="small">빠져나간 곳을 적었으면 그곳, 아니면 처음 공을 잡은 수비수 기준입니다.</p></section>' : '') +
+    (gp.length ? '<section><h3>안타가 빠져나간 곳</h3>' + tbl(['', '안타', '땅볼', '하드힛'], Object.keys(GAPS).map(k => [GAPS[k][0], gp.filter(p => p.gap === k)]).filter(x => x[1].length).map(([n, l]) => [n, l.length, l.filter(p => p.bt === '땅볼').length, hh(l)])) + '</section>' : '') +
     (zs.length ? '<section><h3>위치별 스윙</h3><div class="zg">' + Array.from({ length: 25 }, (_, z) => { const l = zs.filter(p => p.z === z); return '<div class="' + (inZ(z) ? 'in' : '') + '">' + (l.length ? l.filter(p => isSw(p.r)).length + '/' + l.length : '') + '</div>'; }).join('') + '</div>' + zLab() + '<p class="small">스윙한 공 / 온 공. 굵은 테두리가 스트라이크존이고 포수가 보는 방향입니다.</p></section>' : '') + '</div>';
   return h;
 }
@@ -255,12 +263,14 @@ function ctxSheet() {
 /* 구장 그림 */
 const FP = [[1, '투수', .5, .62], [2, '포수', .5, .9], [3, '1루', .77, .53], [4, '2루', .65, .36], [5, '3루', .23, .53], [6, '유격', .35, .36], [7, '좌익', .17, .2], [8, '중견', .5, .1], [9, '우익', .83, .2]];
 const BXY = { 1: [.68, .6], 2: [.5, .42], 3: [.32, .6], 4: [.5, .8] };
-function field(seq, bs) {
+function field(seq, bs, gap, gaps) {
   const nums = String(seq || '').split('-').filter(Boolean), X = v => v * 390, Y = v => v * 330, pts = [BXY[4]].concat(nums.map(n => { const f = FP[n - 1]; return [f[2], f[3]]; }));
+  if (gap && GAPS[gap]) pts.splice(1, 0, [GAPS[gap][2], GAPS[gap][3]]);
   return '<div class="fp" role="group" aria-label="구장"><svg viewBox="0 0 390 330" aria-hidden="true"><rect width="390" height="330" fill="#647c6c"/><path d="M195 277 L-47 66 Q195 -92 437 66 Z" fill="#7b9383"/><path d="M195 284 L86 185 Q195 40 304 185 Z" fill="#b5a08a"/><path d="M195 254 L252 198 L195 150 L138 198 Z" fill="#7b9383"/><path d="M195 264 L-39 69 M195 264 L429 69" stroke="#fff" stroke-width="2"/>' +
     (pts.length > 1 ? '<polyline points="' + pts.map(p => X(p[0]) + ',' + Y(p[1])).join(' ') + '" fill="none" stroke="#f0dc9a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>' : '') +
     [1, 2, 3, 4].map(b => { const x = X(BXY[b][0]), y = Y(BXY[b][1]); return '<rect x="' + (x - 9) + '" y="' + (y - 9) + '" width="18" height="18" transform="rotate(45 ' + x + ' ' + y + ')" fill="' + (b < 4 && has(bs, b) ? '#f0dc9a' : '#fff') + '" stroke="#1d1d1f" stroke-width="1.5"/>'; }).join('') + '</svg>' +
-    FP.map(([n, k, x, y]) => '<button type="button" data-fn="' + n + '" aria-label="' + n + ' ' + k + '" aria-pressed="' + nums.includes(String(n)) + '" style="left:' + x * 100 + '%;top:' + y * 100 + '%"><b>' + n + '</b><span>' + k + '</span></button>').join('') + '</div>';
+    FP.map(([n, k, x, y]) => '<button type="button" data-fn="' + n + '" aria-label="' + n + ' ' + k + '" aria-pressed="' + nums.includes(String(n)) + '" style="left:' + x * 100 + '%;top:' + y * 100 + '%"><b>' + n + '</b><span>' + k + '</span></button>').join('') +
+    (gaps || []).map(k => { const g = GAPS[k]; return '<button type="button" class="gp" data-gap="' + k + '" aria-label="' + g[0] + '" aria-pressed="' + (gap === k) + '" style="left:' + g[2] * 100 + '%;top:' + g[3] * 100 + '%">' + g[1] + '</button>'; }).join('') + '</div>';
 }
 function openResult(code) {
   const g = G(), old = ed && g.pas.find(p => p.id === ed);
@@ -271,21 +281,24 @@ function openResult(code) {
   if (code === 'TP' && D.outs) pr.push('삼중살은 무사에만 나옵니다.');
   if (['KO', 'KWP', 'KPB', 'KE'].includes(code) && has(D.bs, 1) && D.outs < 2) pr.push('1루에 주자가 있고 2사가 아니면 낫아웃이 성립하지 않습니다.');
   const f = finish(D.ps, code), same = old && old.code === code;
-  R = { code, warn: [...new Set(pr)].slice(0, 1), ps: f.ps, part: f.part, first: !D.ps.length && isBat(code), noP: !!(old && old.part && !D.ps.length && isBat(code)), fld: same ? old.fld : BY[code].dflt || '', q: old && isBat(code) ? old.q || '' : '', rbi: same ? old.rbi : autoRBI(code, D.bs, D.outs), run: old ? old.run && (BY[code].b > 0) : code === 'HR', sb: old && BY[code].b ? old.sb || 0 : 0, cs: old && BY[code].b ? old.cs || 0 : 0, memo: old ? old.memo || '' : '' };
+  R = { code, warn: [...new Set(pr)].slice(0, 1), ps: f.ps, part: f.part, first: !D.ps.length && isBat(code), noP: !!(old && old.part && !D.ps.length && isBat(code)), fld: same ? old.fld : BY[code].dflt || '', q: old && isBat(code) ? old.q || '' : '', bt: BTC[code] || (old && isBat(code) ? old.bt || '' : ''), gap: old && BY[code].h ? old.gap || '' : '', qm: old && isBat(code) ? old.qm || '' : '', rbi: same ? old.rbi : autoRBI(code, D.bs, D.outs), run: old ? old.run && (BY[code].b > 0) : code === 'HR', sb: old && BY[code].b ? old.sb || 0 : 0, cs: old && BY[code].b ? old.cs || 0 : 0, memo: old ? old.memo || '' : '' };
   if (code === 'HR') R.run = true;
   drawR();
 }
 function drawR() {
   const d = BY[R.code], y = $('sh').classList.contains('on') ? $('sh').scrollTop : 0, on = d.b > 0, lp = R.ps[R.ps.length - 1], c = cnt(R.ps), part = R.part && !['IBB', 'CI'].includes(R.code);
-  if ($('rM')) R.memo = $('rM').value;
-  const t1 = { dir: '타구 방향', one: '처리한 수비수', seq: '공을 처리한 순서대로' }[d.fld], detOpen = $('rD') && $('rD').open;
+  if ($('rM')) R.memo = $('rM').value; if ($('rQ')) R.qm = $('rQ').value;
+  const gs = d.h ? (R.code === 'HR' ? ['G78', 'G89'] : Object.keys(GAPS)) : null;
+  const t1 = { dir: '타구 방향: 빠져나간 곳과 잡은 수비수', one: '처리한 수비수', seq: '공을 처리한 순서대로' }[d.fld], detOpen = $('rD') && $('rD').open;
   sheet(paText(R) + ' ' + d.ko, D.inn + '회 ' + ['무사', '1사', '2사'][D.outs] + ' ' + baseTx(D.bs) + (R.ps.length && !(R.first && R.noP) ? ' · 공 ' + R.ps.length + '개' : ''),
     R.warn.map(w => '<div class="warn">' + w + '</div>').join('') +
     (part ? '<div class="warn">' + (R.code === 'BB' ? '볼이 ' + c.b + '개만' : '스트라이크가 ' + c.s + '개만') + ' 적혀 있습니다. 그대로 저장하면 이 타석은 투구 통계에서 빠집니다.</div>' : '') +
     (R.first ? '<div class="sec"><b>적은 공이 없습니다</b>' + sg('fp', [['1', '초구를 쳤음'], ['0', '투구는 기록 안 함']], R.noP ? '0' : '1') + '</div>' : '') +
     (R.code[0] === 'K' ? '<div class="sec"><b>삼진 종류</b>' + opt('kc', PADS[2][2].map(k => [k, KEYL[k]]), R.code) + '</div>' : '') +
-    (d.fld ? '<div class="sec"><b>' + t1 + '</b>' + field(R.fld, D.bs) + '<div class="fv">' + esc(paText(R)) + (R.fld ? '<button type="button" class="btn" data-fn="x">지우기</button>' : '') + '</div></div>' : '') +
-    (isBat(R.code) ? '<div class="sec"><b>타구 질 (선택)</b>' + sg('q', [['정타', '정타'], ['보통', '보통'], ['빗맞음', '빗맞음']], R.q) + '</div>' : '') +
+    (d.fld ? '<div class="sec"><b>' + t1 + '</b>' + field(R.fld, D.bs, R.gap, gs) + '<div class="fv">' + esc(paText(R)) + (gapTx(R) ? ' <small>' + gapTx(R) + '</small>' : '') + (R.fld || R.gap ? '<button type="button" class="btn" data-fn="x">지우기</button>' : '') + '</div></div>' : '') +
+    (isBat(R.code) ? '<div class="sec"><b>타구 질</b>' + sg('q', QS.map(x => [x, x]), R.q) + '<p class="small">하드힛은 강하게, 정타는 강하지는 않아도 중심에 맞은 타구입니다.</p></div>' +
+      (BTC[R.code] ? '' : '<div class="sec"><b>타구 종류</b>' + sg('bt', BTS.map(x => [x, x]), R.bt) + '</div>') +
+      '<div class="sec"><label for="rQ">타구 메모</label>' + '<div class="opt" style="margin-bottom:8px">' + (d.h ? ['굴러서 뚫음', '코스가 좋았음', '빗맞고 떨어짐', '내야안타'] : ['정면으로 감', '호수비에 잡힘', '타이밍 늦음', '타이밍 빠름']).map(x => '<button type="button" data-qm="' + x + '" aria-pressed="' + R.qm.split(', ').includes(x) + '">' + x + '</button>').join('') + '</div><input id="rQ" value="' + esc(R.qm) + '" autocomplete="off" placeholder="직접 적기"></div>' : '') +
     '<div class="sec two"><div><b>타점</b>' + stp('rbi', R.rbi) + '</div><div><b>득점</b>' + sg('run', [['1', '홈인'], ['0', '없음']], R.run ? '1' : '0') + '</div></div>' +
     (on && R.code !== 'HR' ? '<div class="sec two"><div><b>도루</b>' + stp('sb', R.sb) + '</div><div><b>도루 실패</b>' + stp('cs', R.cs) + '</div></div>' : '') +
     (lp && !R.part && !(R.first && R.noP) ? '<details id="rD"' + (detOpen ? ' open' : '') + '><summary>마지막 공 구종 · 위치' + (lp.t ? ': ' + esc(lp.t) : '') + '</summary>' + opt('ty', TYPES.map(t => [t, t]), lp.t) + '<div style="height:12px"></div>' + zGrid(lp.z) + '</details>' : '') +
@@ -295,7 +308,10 @@ function drawR() {
   $('shB').onclick = e => {
     const b = e.target.closest('button'); if (!b) return; const q = b.dataset;
     if ('ok' in q) { saveR(); return; } if ('close' in q) return;
-    if (q.fn) { if (q.fn === 'x') R.fld = d.fld === 'seq' ? R.fld.split('-').slice(0, -1).join('-') : ''; else R.fld = d.fld === 'seq' && R.fld ? R.fld + '-' + q.fn : q.fn; }
+    if (q.fn) { if (q.fn === 'x') { if (d.fld !== 'seq') R.gap = ''; } if (q.fn === 'x') R.fld = d.fld === 'seq' ? R.fld.split('-').slice(0, -1).join('-') : ''; else R.fld = d.fld === 'seq' && R.fld ? R.fld + '-' + q.fn : q.fn; }
+    else if (q.gap) { const o = GAPS[R.gap], n = R.gap === q.gap ? '' : q.gap; if (!R.fld || (o && R.fld === o[4])) R.fld = n ? GAPS[n][4] : ''; R.gap = n; }
+    else if (q.bt) R.bt = R.bt === q.bt ? '' : q.bt;
+    else if (q.qm) { const l = $('rQ').value.split(',').map(x => x.trim()).filter(Boolean), i = l.indexOf(q.qm); i < 0 ? l.push(q.qm) : l.splice(i, 1); $('rQ').value = l.join(', '); }
     else if (q.fp) R.noP = q.fp === '0'; else if (q.kc) { R.memo = $('rM').value; const m = R.memo; openResult(q.kc); R.memo = m; $('rM').value = m; return; }
     else if (q.q) R.q = R.q === q.q ? '' : q.q; else if (q.run) R.run = q.run === '1' || R.code === 'HR';
     else if (q.ty) lp.t = lp.t === q.ty ? '' : q.ty; else if (q.z != null) lp.z = lp.z === +q.z ? null : +q.z;
@@ -304,8 +320,8 @@ function drawR() {
   };
 }
 function saveR() {
-  const g = G(); if ($('rM')) R.memo = $('rM').value.trim();
-  const np = R.first && R.noP, pa = { id: ed || uid(), inn: D.inn, outs: D.outs, bs: D.bs, pit: D.pit || '', hand: D.hand || '', us: D.us === undefined ? '' : D.us, them: D.them === undefined ? '' : D.them, ps: np ? [] : R.ps, part: !!(R.part || np), code: R.code, fld: R.fld, q: R.q, rbi: R.rbi, run: !!R.run, sb: R.sb, cs: R.cs, memo: R.memo };
+  const g = G(); if ($('rM')) R.memo = $('rM').value.trim(); if ($('rQ')) R.qm = $('rQ').value.trim();
+  const np = R.first && R.noP, pa = { id: ed || uid(), inn: D.inn, outs: D.outs, bs: D.bs, pit: D.pit || '', hand: D.hand || '', us: D.us === undefined ? '' : D.us, them: D.them === undefined ? '' : D.them, ps: np ? [] : R.ps, part: !!(R.part || np), code: R.code, fld: R.fld, q: R.q, bt: R.bt, gap: R.gap, qm: R.qm, rbi: R.rbi, run: !!R.run, sb: R.sb, cs: R.cs, memo: R.memo };
   if (ed) { const i = g.pas.findIndex(p => p.id === ed); g.pas[i] = pa; } else g.pas.push(pa);
   const was = ed, ok = save(g); ed = null; D = fresh(g); tab = 'hit'; if (was) { const d = rd(K('draft'), null); if (d && d.gid === gid && d.D) D = d.D; } else keepD();
   closeSheet(); render(); scrollTo(0, 0); if (ok) toast((was ? '고쳤습니다: ' : '저장했습니다: ') + paText(pa));
@@ -316,7 +332,7 @@ function paSheet(g, p) {
   const n = g.pas.indexOf(p) + 1;
   sheet(n + '번째 타석 · ' + paText(p), g.date + ' vs ' + (g.opp || '상대'), '<div class="sec"><b>들어설 때</b>' + miniB(p.bs) + ' ' + p.inn + '회 ' + ['무사', '1사', '2사'][p.outs] + ' ' + baseTx(p.bs) + (p.us !== '' && p.us != null && p.them !== '' ? ' · ' + esc(p.us) + ':' + esc(p.them) : '') + (p.pit || p.hand ? '<br>투수 ' + esc([p.pit, p.hand ? (p.hand === 'L' ? '좌투' : '우투') : ''].filter(Boolean).join(' ')) : '') + '</div>' +
     '<div class="sec"><b>공 하나하나</b>' + (p.ps.length ? tbl(['', '카운트', '결과', '구종'], p.ps.map((x, i) => { const c = cnt(p.ps.slice(0, i)); return [(i + 1) + '구', c.b + '-' + c.s, PN[x.r], esc(x.t || '')]; })) : '<span class="small">투구 기록이 없습니다.</span>') + (p.part && p.ps.length ? '<p class="small">투구가 일부만 기록된 타석입니다.</p>' : '') + '</div>' +
-    '<div class="sec"><b>결과</b>' + esc(paText(p)) + ' ' + esc(BY[p.code].ko) + (p.q ? ' · ' + esc(p.q) : '') + ' ' + side(p) + (p.memo ? '<p>' + esc(p.memo) + '</p>' : '') + '</div>' +
+    '<div class="sec"><b>결과</b>' + esc(paText(p)) + ' ' + esc(BY[p.code].ko) + [gapTx(p), p.bt, p.q].filter(Boolean).map(x => ' · ' + esc(x)).join('') + ' ' + side(p) + (p.qm ? '<p>타구: ' + esc(p.qm) + '</p>' : '') + (p.memo ? '<p>' + esc(p.memo) + '</p>' : '') + '</div>' +
     '<div class="foot"><button class="btn" data-close>닫기</button><button class="btn pri" id="pE">고치기</button></div>');
   $('pE').onclick = () => { if (gid !== g.id) { gid = g.id; } if (!ed && D && D.ps && view === 'rec') keepD(); ed = p.id; D = clone({ inn: p.inn, outs: p.outs, bs: p.bs, pit: p.pit, hand: p.hand, us: p.us, them: p.them, ps: p.ps }); tab = PADS.find(x => x[2].includes(p.code))[0]; view = 'rec'; closeSheet(); render(); scrollTo(0, 0); };
 }
@@ -348,7 +364,7 @@ function fromTeam(g, name) {
     let j = c.ev - 1; while (j >= 0 && g.events[j].t !== 'pa') j--;
     const S0 = BS.replay(Object.assign(clone(g), { events: g.events.slice(0, j + 1) })), same = S0.half === us && S0.inning === c.inn;
     const o0 = same ? S0.outs : 0, b0 = same ? [1, 2, 3].reduce((x, b) => x | (S0.bases[b] ? 1 << (b - 1) : 0), 0) : 0;
-    out.push({ id: g.id + '-' + i, inn: c.inn, outs: o0, bs: b0, pit: /^\d*번? ?투수/.test(pit.name || '') ? '' : pit.name || '', hand: '', us: '', them: '', ps: f.ps, part: f.part, code: c.code, fld: String(c.fld || ((g.events[c.ev] || {}).fld) || ''), q: '', rbi: c.rbi || 0, run: !!c.scored, sb: n('SB'), cs: n('CS'), memo: c.memo || '' });
+    out.push({ id: g.id + '-' + i, inn: c.inn, outs: o0, bs: b0, pit: /^\d*번? ?투수/.test(pit.name || '') ? '' : pit.name || '', hand: '', us: '', them: '', ps: f.ps, part: f.part, code: c.code, fld: String(c.fld || ((g.events[c.ev] || {}).fld) || ''), q: '', bt: BTC[c.code] || '', gap: '', qm: '', rbi: c.rbi || 0, run: !!c.scored, sb: n('SB'), cs: n('CS'), memo: c.memo || '' });
   });
   const t = a => a.reduce((x, y) => x + (y || 0), 0), a = t(S.runs[us]), b = t(S.runs[th]);
   return { pas: out, res: S.over ? a + ':' + b + ' ' + (a > b ? '승' : a < b ? '패' : '무') : '' };
@@ -381,7 +397,7 @@ async function importSheet() {
 async function copy(t, w) { try { await navigator.clipboard.writeText(t); toast(w + ' 복사했습니다'); } catch (e) { sheet('복사', '길게 눌러 전체를 복사하세요.', '<textarea rows="10" id="cp">' + esc(t) + '</textarea><div class="foot"><button class="btn pri" data-close>닫기</button></div>'); $('cp').select(); } }
 function tsv() {
   const c = v => String(v == null ? '' : v).replace(/[\t\n]/g, ' ');
-  return [['날짜', '팀', '상대', '대회', '타석', '이닝', '아웃', '주자', '우리', '상대점수', '투수', '좌우', '투구', '볼', '스트라이크', '결과', '표기', '타구질', '타점', '득점', '도루', '도루실패', '메모']].concat(all().slice().reverse().flatMap(g => g.pas.map((p, i) => { const k = cnt(p.ps.slice(0, ended(p.ps) ? -1 : undefined)); return [g.date, g.team, g.opp, g.comp, i + 1, p.inn, p.outs, baseTx(p.bs), p.us, p.them, p.pit, p.hand === 'L' ? '좌' : p.hand === 'R' ? '우' : '', p.ps.map(x => PS[x.r]).join(' '), p.ps.length ? k.b : '', p.ps.length ? k.s : '', BY[p.code].ko, paText(p), p.q, p.rbi, p.run ? 1 : 0, p.sb, p.cs, p.memo]; }))).map(r => r.map(c).join('\t')).join('\n');
+  return [['날짜', '팀', '상대', '대회', '타석', '이닝', '아웃', '주자', '우리', '상대점수', '투수', '좌우', '투구', '볼', '스트라이크', '결과', '표기', '타구질', '타구종류', '빠진곳', '타구메모', '타점', '득점', '도루', '도루실패', '메모']].concat(all().slice().reverse().flatMap(g => g.pas.map((p, i) => { const k = cnt(p.ps.slice(0, ended(p.ps) ? -1 : undefined)); return [g.date, g.team, g.opp, g.comp, i + 1, p.inn, p.outs, baseTx(p.bs), p.us, p.them, p.pit, p.hand === 'L' ? '좌' : p.hand === 'R' ? '우' : '', p.ps.map(x => PS[x.r]).join(' '), p.ps.length ? k.b : '', p.ps.length ? k.s : '', BY[p.code].ko, paText(p), p.q, p.bt, gapTx(p), p.qm, p.rbi, p.run ? 1 : 0, p.sb, p.cs, p.memo]; }))).map(r => r.map(c).join('\t')).join('\n');
 }
 function bakSheet() {
   sheet('복사 · 백업', '', '<div class="sec"><button class="btn" id="bT" style="width:100%">구글 시트용으로 복사 (타석마다 한 줄)</button></div><div class="sec"><button class="btn" id="bD" style="width:100%">백업 파일 저장</button></div><div class="sec"><label for="bF">백업 파일 불러오기</label><input type="file" id="bF" accept=".json,application/json"></div><div class="foot"><button class="btn pri" data-close>닫기</button></div>');
@@ -389,7 +405,7 @@ function bakSheet() {
   $('bD').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'bsk-my', games })], { type: 'application/json' })); a.download = '내 타석 기록 ' + today() + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
   $('bF').onchange = async e => {
     try { const j = JSON.parse(await e.target.files[0].text()); if (j.app !== 'bsk-my' || !j.games) throw 0; let n = 0;
-      Object.values(j.games).forEach(g => { if (!g || !/^[\w-]+$/.test(g.id || '') || !Array.isArray(g.pas) || !g.pas.every(p => BY[p.code] && Array.isArray(p.ps) && p.ps.every(x => PN[x.r]) && /^[1-9]?(-[1-9])*$/.test(p.fld || '') && +p.inn > 0 && [0, 1, 2].includes(p.outs))) return; if (!games[g.id] || (games[g.id].updated || 0) < (g.updated || 0)) { games[g.id] = g; dirty.add(g.id); n++; } });
+      Object.values(j.games).forEach(g => { if (!g || !/^[\w-]+$/.test(g.id || '') || !Array.isArray(g.pas) || !g.pas.every(p => BY[p.code] && Array.isArray(p.ps) && p.ps.every(x => PN[x.r]) && /^[1-9]?(-[1-9])*$/.test(p.fld || '') && +p.inn > 0 && [0, 1, 2].includes(p.outs) && (!p.gap || GAPS[p.gap]))) return; if (!games[g.id] || (games[g.id].updated || 0) < (g.updated || 0)) { games[g.id] = g; dirty.add(g.id); n++; } });
       persist(); push(); closeSheet(); render(); toast(n + '경기를 불러왔습니다'); } catch (x) { toast('이 페이지의 백업 파일이 아닙니다'); }
   };
 }
