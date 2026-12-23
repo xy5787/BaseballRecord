@@ -180,12 +180,18 @@ function vLog() {
 }
 
 /* ---------- 분석 ---------- */
+const own = new WeakMap();
 let fl = { y: '', t: '', c: '' }, grp = 0;
 const GR = [['비율', ['PA', 'AVG', 'OBP', 'SLG', 'OPS']], ['안타', ['AB', 'H', 'D', 'T', 'HR']], ['타점', ['RBI', 'R', 'BB', 'HBP', 'SO']], ['주루', ['SB', 'CS', 'SF', 'SH']]];
 const HN = { PA: '타석', AVG: '타율', OBP: '출루율', SLG: '장타율', OPS: 'OPS', AB: '타수', H: '안타', D: '2루타', T: '3루타', HR: '홈런', RBI: '타점', R: '득점', BB: '볼넷', HBP: '사구', SO: '삼진', SB: '도루', CS: '도실', SF: '희비', SH: '희번' };
 const cell = (s, k) => ['AVG', 'OBP', 'SLG', 'OPS'].includes(k) ? f3(s[k]) : s[k];
 const tbl = (head, rows) => '<div class="scroll"><table class="stt"><thead><tr>' + head.map(h => '<th>' + h + '</th>').join('') + '</tr></thead><tbody>' + rows.map(r => '<tr' + (r.tt ? ' class="tt"' : '') + '>' + r.map(x => '<td>' + x + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
-const split = (title, rows) => '<section><h3>' + title + '</h3>' + tbl(['', '타석', '타율', '출루율', 'OPS'], rows.filter(r => r[1].length).map(([n, l]) => { const s = stat(l); return [n, s.PA, f3(s.AVG), f3(s.OBP), f3(s.OPS)]; })) + '</section>';
+/* 95% 범위: 비율은 윌슨 구간, 평균은 표준오차 */
+function wil(k, n) { if (!n) return null; const z = 1.96, p = k / n, d = 1 + z * z / n, c = (p + z * z / (2 * n)) / d, m = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d; return [Math.max(0, c - m), Math.min(1, c + m)]; }
+const P0 = v => Math.round(100 * v);
+const rng = (k, n) => { const w = wil(k, n); return w ? P0(w[0]) + '~' + P0(w[1]) + '%' : ''; };
+const met = (l, k, n, u) => { if (!n) return ''; const w = wil(k, n); return '<div class="mt"><span>' + l + '</span><b>' + P0(k / n) + '%</b><div class="br" aria-hidden="true"><i style="left:' + 100 * w[0] + '%;width:' + 100 * (w[1] - w[0]) + '%"></i><u style="left:' + 100 * k / n + '%"></u></div><small>' + rng(k, n) + ' · ' + u + ' ' + n + '</small></div>'; };
+const two = (k, n) => n ? '<b>' + P0(k / n) + '%</b><small>' + rng(k, n) + '</small>' : '-';
 function vStat() {
   const L = all(), ys = [...new Set(L.map(g => g.date.slice(0, 4)))], ts = [...new Set(L.map(g => g.team).filter(Boolean))], cs = [...new Set(L.map(g => g.comp).filter(Boolean))];
   if (!L.some(g => g.pas.length)) return '<h2>분석</h2><p class="small">타석을 기록하면 여기에 상황별, 카운트별 결과가 나옵니다.</p>';
@@ -193,26 +199,32 @@ function vStat() {
   const sel = (k, a, l) => '<select data-f="' + k + '" aria-label="' + l + '"><option value="">' + l + ' 전체</option>' + a.map(x => '<option' + (fl[k] === x ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>';
   let h = '<h2>분석</h2><div class="fil">' + sel('y', ys, '연도') + sel('t', ts, '팀') + sel('c', cs, '대회') + '</div>';
   if (!P.length) return h + '<p class="small">이 조건에 맞는 타석이 없습니다.</p>';
+  P.forEach(p => { if (!own.has(p)) own.set(p, gs.find(g => g.pas.includes(p))); });
   const s = stat(P), ks = GR[grp][1], line = (n, x, t) => { const r = [esc(n)].concat(ks.map(k => cell(x, k))); r.tt = t; return r; };
-  h += '<h3>성적</h3>' + sg('gr', GR.map((g, i) => [i, g[0]]), grp) + tbl([''].concat(ks.map(k => HN[k])), (ts.length > 1 && !fl.t ? ts.map(t => [t, gs.filter(g => g.team === t).flatMap(g => g.pas)]).filter(x => x[1].length).map(([t, l]) => line(t, stat(l))) : []).concat([line(gs.length + '경기', s, true)]));
-  const sw = Q.filter(p => isSw(p.r)), wh = sw.filter(p => p.r === 'M'), fp = Q.filter(p => p.i === 0), bt = P.filter(p => p.q), kp = (v, l) => '<div><b>' + v + '</b><span>' + l + '</span></div>';
-  h += '<h3>타석 과정</h3>' + (tr.length ? '<div class="kp">' + kp((Q.length / tr.length).toFixed(1), '타석당 투구 수') + kp(pct(fp.filter(p => isSw(p.r)).length, fp.length), '초구 스윙') + kp(pct(sw.length, Q.length), '스윙') + kp(pct(wh.length, sw.length), '스윙 중 헛스윙') + kp(pct(s.BB, s.PA), '볼넷') + kp(pct(s.SO, s.PA), '삼진') + (bt.length ? kp(pct(bt.filter(p => p.q === '정타').length, bt.length), '정타 (' + bt.length + '타구)') : '') + '</div>' : '') +
-    '<p class="small">투구를 끝까지 적은 ' + tr.length + '타석, 공 ' + Q.length + '개로 계산합니다.' + (P.length > tr.length ? ' 투구가 없거나 일부만 있는 ' + (P.length - tr.length) + '타석은 투구 통계에서 뺐습니다.' : '') + (P.length < 50 ? ' 아직 타석이 적어 비율이 크게 흔들릴 수 있습니다.' : '') + '</p><div class="ag">';
-  h += split('주자 상황', [['주자 없음', P.filter(p => !p.bs)], ['주자 있음', P.filter(p => p.bs)], ['득점권', P.filter(p => p.bs & 6)], ['만루', P.filter(p => p.bs === 7)]]);
-  h += split('아웃카운트', [0, 1, 2].map(o => [['무사', '1사', '2사'][o], P.filter(p => p.outs === o)]));
+  const sw = Q.filter(p => isSw(p.r)), wh = sw.filter(p => p.r === 'M'), fp = Q.filter(p => p.i === 0), bt = P.filter(p => p.q);
+  h += '<h3>타석 과정</h3>';
   if (tr.length) {
-    const fc = p => cnt(p.ps.slice(0, -1)), w = f => tr.filter(p => f(fc(p)));
-    h += split('결과가 나온 카운트', [['초구', w(c => !c.b && !c.s)], ['볼이 많을 때', w(c => c.b > c.s)], ['같을 때', w(c => c.b === c.s && c.b)], ['스트라이크가 많을 때', w(c => c.s > c.b)], ['2스트라이크', w(c => c.s === 2)]]);
-    h += '<section><h3>카운트별 스윙</h3><table class="stt cg"><thead><tr><th></th><th>0볼</th><th>1볼</th><th>2볼</th><th>3볼</th></tr></thead><tbody>' + [0, 1, 2].map(st => '<tr><td>' + st + '스트</td>' + [0, 1, 2, 3].map(b => { const q = Q.filter(p => p.c.b === b && p.c.s === st), v = q.length ? 100 * q.filter(p => isSw(p.r)).length / q.length : 0; return q.length ? '<td class="v' + (v > 55 ? ' w' : '') + '" style="--h:' + Math.round(v) + '">' + Math.round(v) + '%<small>' + q.length + '구</small></td>' : '<td class="v" style="--h:0">-</td>'; }).join('') + '</tr>').join('') + '</tbody></table><p class="small">그 카운트에서 온 공에 방망이를 낸 비율입니다.</p></section>';
+    const m = Q.length / tr.length, sd = Math.sqrt(tr.reduce((x, p) => x + (p.ps.length - m) ** 2, 0) / Math.max(1, tr.length - 1)), e = 1.96 * sd / Math.sqrt(tr.length);
+    h += '<div class="mt"><span>타석당 투구 수</span><b>' + m.toFixed(1) + '개</b><div></div><small>' + (tr.length > 1 ? Math.max(1, m - e).toFixed(1) + '~' + (m + e).toFixed(1) + '개 · ' : '') + '타석 ' + tr.length + '</small></div>' + met('스윙', sw.length, Q.length, '공') + met('스윙 중 헛스윙', wh.length, sw.length, '스윙') + met('초구 스윙', fp.filter(p => isSw(p.r)).length, fp.length, '타석');
   }
-  const hd = ['L', 'R'].map(x => [x === 'L' ? '좌투수' : '우투수', P.filter(p => p.hand === x)]); if (hd.some(x => x[1].length)) h += split('투수 좌우', hd);
-  const dir = { 5: 0, 6: 0, 7: 0, 1: 1, 2: 1, 8: 1, 3: 2, 4: 2, 9: 2 }, hitP = P.filter(p => isBat(p.code) && p.fld);
-  if (hitP.length) h += '<section><h3>타구 방향</h3>' + tbl(['', '타구', '비율', '안타'], ['왼쪽', '가운데', '오른쪽'].map((n, i) => { const l = hitP.filter(p => dir[p.fld[0]] === i); return [n, l.length, pct(l.length, hitP.length), l.filter(p => BY[p.code].h).length]; })) + '<p class="small">처음 공을 잡은 수비수 기준입니다.</p></section>';
-  const ty = Q.filter(p => p.t);
-  if (ty.length) h += '<section><h3>구종</h3>' + tbl(['', '투구', '스윙', '헛스윙', '타수-안타'], TYPES.map(t => [t, ty.filter(p => p.t === t)]).filter(x => x[1].length).map(([t, l]) => { const a = l.filter(p => isSw(p.r)), e = stat(l.filter(p => p.last).map(p => p.pa)); return [t, l.length, pct(a.length, l.length), pct(a.filter(p => p.r === 'M').length, a.length), e.AB + '-' + e.H]; })) + '<p class="small">구종을 적은 공 ' + ty.length + '개만 계산합니다.</p></section>';
-  const zs = Q.filter(p => p.z != null);
-  if (zs.length) h += '<section><h3>위치별 스윙</h3><div class="zg">' + Array.from({ length: 25 }, (_, z) => { const l = zs.filter(p => p.z === z); return '<div class="' + (inZ(z) ? 'in' : '') + '">' + (l.length ? l.filter(p => isSw(p.r)).length + '/' + l.length : '') + '</div>'; }).join('') + '</div>' + zLab() + '<p class="small">스윙한 공 / 온 공. 굵은 테두리가 스트라이크존이고 포수가 보는 방향입니다.</p></section>';
-  return h + '</div>';
+  h += met('볼넷', s.BB, s.PA, '타석') + met('삼진', s.SO, s.PA, '타석') + met('정타', bt.filter(p => p.q === '정타').length, bt.length, '타구');
+  h += '<p class="small">점이 기록된 값이고, 막대와 옆의 숫자가 우연을 감안한 95% 범위입니다. 막대가 길수록 아직 믿기 이릅니다. 상대 투수 수준의 차이는 반영하지 않았습니다.' + (P.length > tr.length ? ' 투구가 없거나 일부만 있는 ' + (P.length - tr.length) + '타석은 투구 지표에서 뺐습니다.' : '') + '</p>';
+  if (Q.length) {
+    const half = tr.slice().sort((x, y) => { const a = own.get(x), b = own.get(y); return a.date.localeCompare(b.date) || (a.made || 0) - (b.made || 0) || a.pas.indexOf(x) - b.pas.indexOf(y); }), early = new Set(half.slice(0, half.length >> 1));
+    const row = (n, l) => { const w = l.filter(p => isSw(p.r)); return l.length ? [n, l.length, two(w.length, l.length), two(w.filter(p => p.r === 'M').length, w.length)] : null; };
+    const G2 = [['2스트라이크 전', p => p.c.s < 2], ['2스트라이크 후', p => p.c.s === 2], ['직구 계열', p => p.t === '직구' || p.t === '투심·싱커'], ['변화구', p => ['슬라이더', '커브', '체인지업', '스플리터'].includes(p.t)]].concat(tr.length >= 40 ? [['앞쪽 절반', p => early.has(p.pa)], ['뒤쪽 절반', p => !early.has(p.pa)]] : []);
+    h += '<h3>묶어서 비교</h3><div class="cmp">' + tbl(['', '공', '스윙', '헛스윙'], G2.map(([n, f]) => row(n, Q.filter(f))).filter(Boolean)) + '</div><p class="small">두 범위가 많이 겹치면 차이가 있다고 보기 어렵습니다. 직구 계열은 투심·싱커를 포함하고, 구종은 적어 둔 공만 셉니다.</p>';
+  }
+  const wa = wil(s.H, s.AB), ob = s.AB + s.BB + s.HBP + s.SF, wo = wil(s.H + s.BB + s.HBP, ob);
+  h += '<h3>성적</h3>' + sg('gr', GR.map((g, i) => [i, g[0]]), grp) + '<div id="slash">' + tbl([''].concat(ks.map(k => HN[k])), (ts.length > 1 && !fl.t ? ts.map(t => [t, gs.filter(g => g.team === t).flatMap(g => g.pas)]).filter(x => x[1].length).map(([t, l]) => line(t, stat(l))) : []).concat([line(gs.length + '경기', s, true)])) + '</div>' +
+    (grp === 0 && wa && wo ? '<p class="small">95% 범위: 타율 ' + f3(wa[0]) + '~' + f3(wa[1]) + ', 출루율 ' + f3(wo[0]) + '~' + f3(wo[1]) + '</p>' : '');
+  /* 상황별: 비율 대신 타석을 하나씩 돌아보는 목록 */
+  const lc = p => cnt(ended(p.ps) ? p.ps.slice(0, -1) : p.ps), SIT = [['득점권', P.filter(p => p.bs & 6)], ['만루', P.filter(p => p.bs === 7)], ['주자 있음', P.filter(p => p.bs)], ['주자 없음', P.filter(p => !p.bs)], ['무사', P.filter(p => p.outs === 0)], ['1사', P.filter(p => p.outs === 1)], ['2사', P.filter(p => p.outs === 2)], ['초구에 끝난 타석', tr.filter(p => p.ps.length === 1)], ['2스트라이크까지 간 타석', tr.filter(p => lc(p).s === 2)], ['좌투수', P.filter(p => p.hand === 'L')], ['우투수', P.filter(p => p.hand === 'R')]];
+  h += '<h3>상황별 복기</h3><p class="small">표본이 작아 비율은 보여주지 않습니다. 상황을 누르면 그 타석들이 펼쳐지고, 타석을 누르면 공 하나하나를 볼 수 있습니다.</p>' + SIT.filter(x => x[1].length).map(([n, l]) => { const t = stat(l); return '<details class="rv"><summary><span>' + n + '</span><small>' + t.PA + '타석 ' + t.H + '안타' + (t.BB + t.HBP ? ' 4사구 ' + (t.BB + t.HBP) : '') + (t.SO ? ' 삼진 ' + t.SO : '') + '</small></summary>' + l.map(p => { const g = own.get(p); return '<button type="button" class="ri" data-pa="' + esc(g.id + '|' + p.id) + '"><span><small>' + esc(g.date.slice(2).replace(/-/g, '.')) + ' vs ' + esc(g.opp || '상대') + '</small>' + p.inn + '회 ' + ['무', '1', '2'][p.outs] + '사 ' + miniB(p.bs) + ' ' + baseTx(p.bs) + '</span><span class="re"><b>' + esc(paText(p)) + '</b>' + (p.ps.length ? seqHTML(p) : '<small>투구 없음</small>') + '</span></button>'; }).join('') + '</details>'; }).join('');
+  const dir = { 5: 0, 6: 0, 7: 0, 1: 1, 2: 1, 8: 1, 3: 2, 4: 2, 9: 2 }, hitP = P.filter(p => isBat(p.code) && p.fld), zs = Q.filter(p => p.z != null);
+  if (hitP.length || zs.length) h += '<div class="ag">' + (hitP.length ? '<section><h3>타구 방향</h3>' + tbl(['', '타구', '안타'], ['왼쪽', '가운데', '오른쪽'].map((n, i) => { const l = hitP.filter(p => dir[p.fld[0]] === i); return [n, l.length, l.filter(p => BY[p.code].h).length]; })) + '<p class="small">처음 공을 잡은 수비수 기준입니다.</p></section>' : '') +
+    (zs.length ? '<section><h3>위치별 스윙</h3><div class="zg">' + Array.from({ length: 25 }, (_, z) => { const l = zs.filter(p => p.z === z); return '<div class="' + (inZ(z) ? 'in' : '') + '">' + (l.length ? l.filter(p => isSw(p.r)).length + '/' + l.length : '') + '</div>'; }).join('') + '</div>' + zLab() + '<p class="small">스윙한 공 / 온 공. 굵은 테두리가 스트라이크존이고 포수가 보는 방향입니다.</p></section>' : '') + '</div>';
+  return h;
 }
 const inZ = z => z % 5 > 0 && z % 5 < 4 && z > 4 && z < 20;
 const zLab = () => cfg.bats ? '<div class="zl"><span>' + (cfg.bats === 'L' ? '바깥쪽' : '몸쪽') + '</span><span>' + (cfg.bats === 'L' ? '몸쪽' : '바깥쪽') + '</span></div>' : '';
