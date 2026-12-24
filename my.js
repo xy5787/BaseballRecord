@@ -156,7 +156,7 @@ function vRec() {
     '<div class="ctx"><div class="dia" role="group" aria-label="주자">' + [2, 3, 1].map(b => '<button type="button" class="b' + b + '" data-b="' + b + '" aria-label="' + b + '루 주자" aria-pressed="' + has(D.bs, b) + '"><i></i></button>').join('') + '<em>' + baseTx(D.bs) + '</em></div>' +
     '<div class="r">' + stp('inn', D.inn, '회') + sg('o', [[0, '무사'], [1, '1사'], [2, '2사']], D.outs) + '</div>' +
     '<button type="button" class="more" data-a="ctx"><span>' + (more ? esc(more) : '투수 좌우 · 이름 · 점수') + '</span><b>' + (more ? '고치기' : '적기') + '</b></button></div>' +
-    '<div class="chips">' + (D.ps.length ? D.ps.map((p, i) => '<button type="button" class="pc ' + p.r + '" data-pi="' + i + '" aria-label="' + (i + 1) + '구 ' + PN[p.r] + (p.t ? ' ' + p.t : '') + '">' + PS[p.r] + (p.t || p.z != null ? '<small>' + esc(p.t ? p.t.slice(0, 2) : '위치') + '</small>' : '') + '</button>').join('') + '<button type="button" class="btn" data-a="undo" style="margin-left:auto">되돌리기</button>' : '<span class="small" style="margin:0">첫 공부터 누르세요. 적은 공을 누르면 구종과 위치를 더할 수 있습니다.</span>') + '</div>' +
+    '<div class="chips">' + (D.ps.length ? D.ps.map((p, i) => '<button type="button" class="pc ' + p.r + '" data-pi="' + i + '" aria-label="' + (i + 1) + '구 ' + PN[p.r] + (p.t ? ' ' + p.t : '') + '">' + PS[p.r] + (p.t || zoneOf(p) != null ? '<small>' + esc(p.t ? p.t.slice(0, 2) : zoneOf(p) ? '존안' : '존밖') + '</small>' : '') + '</button>').join('') + '<button type="button" class="btn" data-a="undo" style="margin-left:auto">되돌리기</button>' : '<span class="small" style="margin:0">첫 공부터 누르세요. 적은 공을 누르면 구종과 위치를 더할 수 있습니다.</span>') + '</div>' +
     '<div class="pitch">' + ['B', 'S', 'M', 'F'].map(k => '<button type="button" data-p="' + k + '"' + (end ? ' disabled' : '') + '>' + PN[k] + '</button>').join('') + '</div>' +
     '<div class="tabs" role="tablist">' + PADS.map(([k, l]) => '<button type="button" role="tab" data-t="' + k + '" aria-selected="' + (tab === k) + '">' + l + '</button>').join('') + '</div>' +
     '<div class="pad">' + PADS.find(x => x[0] === tab)[2].map(k => { const y = k === 'KO' ? 'K 2→3' : BY[k].sym; return '<button type="button" data-c="' + k + '"><b' + (y.length > 4 ? ' class="lg"' : '') + '>' + y + '</b><span>' + KEYL[k] + '</span></button>'; }).join('') + '</div>' +
@@ -187,7 +187,7 @@ function vLog() {
 
 /* ---------- 분석 ---------- */
 const own = new WeakMap();
-let fl = { y: '', t: '', c: '' }, grp = 0;
+let fl = { y: '', t: '', c: '' }, grp = 0, zf = 'a';
 const GR = [['비율', ['PA', 'AVG', 'OBP', 'SLG', 'OPS']], ['안타', ['AB', 'H', 'D', 'T', 'HR']], ['타점', ['RBI', 'R', 'BB', 'HBP', 'SO']], ['주루', ['SB', 'CS', 'SF', 'SH']]];
 const HN = { PA: '타석', AVG: '타율', OBP: '출루율', SLG: '장타율', OPS: 'OPS', AB: '타수', H: '안타', D: '2루타', T: '3루타', HR: '홈런', RBI: '타점', R: '득점', BB: '볼넷', HBP: '사구', SO: '삼진', SB: '도루', CS: '도실', SF: '희비', SH: '희번' };
 const cell = (s, k) => ['AVG', 'OBP', 'SLG', 'OPS'].includes(k) ? f3(s[k]) : s[k];
@@ -221,6 +221,21 @@ function vStat() {
     const G2 = [['2스트라이크 전', p => p.c.s < 2], ['2스트라이크 후', p => p.c.s === 2], ['직구 계열', p => p.t === '직구' || p.t === '투심·싱커'], ['변화구', p => ['슬라이더', '커브', '체인지업', '스플리터'].includes(p.t)]].concat(tr.length >= 40 ? [['앞쪽 절반', p => early.has(p.pa)], ['뒤쪽 절반', p => !early.has(p.pa)]] : []);
     h += '<h3>묶어서 비교</h3><div class="cmp">' + tbl(['', '공', '스윙', '헛스윙'], G2.map(([n, f]) => row(n, Q.filter(f))).filter(Boolean)) + '</div><p class="small">두 범위가 많이 겹치면 차이가 있다고 보기 어렵습니다. 직구 계열은 투심·싱커를 포함하고, 구종은 적어 둔 공만 셉니다.</p>';
   }
+  const FB = p => p.t === '직구' || p.t === '투심·싱커', BR = p => ['슬라이더', '커브', '체인지업', '스플리터'].includes(p.t), n = (l, f) => l.filter(f).length;
+  /* 존 안과 밖 */
+  if (Q.length) {
+    const zi = Q.filter(p => zoneOf(p) === true), zo = Q.filter(p => zoneOf(p) === false), zs1 = zi.filter(p => isSw(p.r));
+    h += '<h3>존 안과 밖</h3>' + (zi.length + zo.length ? met('존 밖 공에 스윙', n(zo, p => isSw(p.r)), zo.length, '존 밖') + met('존 안 공을 그냥 보냄', n(zi, p => !isSw(p.r)), zi.length, '존 안') + met('존 안 스윙에서 맞힘', n(zs1, p => p.r !== 'M'), zs1.length, '스윙') + '<p class="small">위치를 적은 공 ' + (zi.length + zo.length) + '개로 계산합니다.</p>' : '<p class="small">공마다 존 안인지 밖인지 적으면 나쁜 공에 나가는 비율이 나옵니다.</p>');
+    /* 투수의 공략 */
+    const frac = (l, f) => l.length ? two(n(l, f), l.length) : '-', AT = [['초구', Q.filter(p => p.i === 0)], ['볼이 많을 때', Q.filter(p => p.c.b > p.c.s)], ['2스트라이크', Q.filter(p => p.c.s === 2)]], kt = l => TYPES.map(t => [t, n(l, p => p.t === t)]).filter(x => x[1]).sort((x, y) => y[1] - x[1]).map(x => x[0] + ' ' + x[1]).join(', ');
+    h += '<h3>투수들의 공략</h3>' + (Q.some(p => FB(p) || BR(p) || zoneOf(p) != null) ? '<div class="cmp" id="atk">' + tbl(['', '공', '직구 계열', '존 안'], AT.filter(x => x[1].length).map(([t, l]) => [t, l.length, frac(l.filter(p => FB(p) || BR(p)), FB), frac(l.filter(p => zoneOf(p) != null), p => zoneOf(p))])) + '</div>' + AT.filter(x => x[0] !== '볼이 많을 때' && kt(x[1])).map(([t, l]) => '<p class="small">' + t + ' 구종: ' + kt(l) + '</p>').join('') + '<p class="small">직구 계열은 구종을 적은 공 중 비율(나머지는 변화구), 존 안은 위치를 적은 공 중 비율입니다.</p>' : '<p class="small">구종이나 존 안팎을 적으면 초구와 2스트라이크에 어떤 공이 오는지 나옵니다.</p>');
+    /* 2스트라이크 */
+    const q2 = Q.filter(p => p.c.s === 2), s2 = q2.filter(p => isSw(p.r)), t2 = [...new Set(q2.map(p => p.pa))];
+    if (t2.length) h += '<h3>2스트라이크에서</h3><div id="two">' + met('스윙했을 때 맞힘 (파울 포함)', n(s2, p => p.r !== 'M'), s2.length, '스윙') + met('삼진으로 끝남', n(t2, p => BY[p.code].so), t2.length, '타석') + '<div class="mt"><span>몰린 뒤 본 공</span><b>' + (q2.length / t2.length).toFixed(1) + '개</b><div></div><small>타석 ' + t2.length + '</small></div></div>';
+  }
+  /* 운의 균형: 두 개수 차이가 우연 범위(부호 검정 근사)를 넘을 때만 방향을 말함 */
+  const wl = bt.filter(p => p.q === '하드힛' || p.q === '정타'), pl = bt.filter(p => p.q === '보통' || p.q === '빗맞음'), bad = n(wl, p => !BY[p.code].b), good = n(pl, p => BY[p.code].h);
+  if (bt.length) h += '<h3>운의 균형</h3><div id="luck">' + tbl(['', '타구', '안타', '아웃'], [['잘 맞음', wl.length, n(wl, p => BY[p.code].h), bad], ['잘 맞지 않음', pl.length, good, n(pl, p => !BY[p.code].b)]]) + '<p>' + '잘 맞았는데 아웃 <b>' + bad + '개</b>, 잘 맞지 않은 안타 <b>' + good + '개</b>. ' + (Math.abs(bad - good) < 1.96 * Math.sqrt(bad + good) || bad === good ? '차이가 작아 운이 어느 쪽이었다고 말하기 어렵습니다.' : bad > good ? '타구에 비해 안타가 적게 나왔습니다. 타율이 실력보다 낮게 보일 수 있습니다.' : '타구에 비해 안타가 많이 나왔습니다. 타율이 실력보다 높게 보일 수 있습니다.') + '</p></div>';
   const wa = wil(s.H, s.AB), ob = s.AB + s.BB + s.HBP + s.SF, wo = wil(s.H + s.BB + s.HBP, ob);
   h += '<h3>성적</h3>' + sg('gr', GR.map((g, i) => [i, g[0]]), grp) + '<div id="slash">' + tbl([''].concat(ks.map(k => HN[k])), (ts.length > 1 && !fl.t ? ts.map(t => [t, gs.filter(g => g.team === t).flatMap(g => g.pas)]).filter(x => x[1].length).map(([t, l]) => line(t, stat(l))) : []).concat([line(gs.length + '경기', s, true)])) + '</div>' +
     (grp === 0 && wa && wo ? '<p class="small">95% 범위: 타율 ' + f3(wa[0]) + '~' + f3(wa[1]) + ', 출루율 ' + f3(wo[0]) + '~' + f3(wo[1]) + '</p>' : '');
@@ -231,10 +246,14 @@ function vStat() {
   if (hitP.length || zs.length || ty.length) h += '<div class="ag">' + (ty.length ? '<section><h3>타구 종류</h3>' + tbl(['', '타구', '하드힛', '안타'], BTS.map(n => [n, ty.filter(p => p.bt === n)]).filter(x => x[1].length).map(([n, l]) => [n, l.length, hh(l), H(l)])) + '</section>' : '') +
     (hitP.length ? '<section><h3>타구 방향</h3>' + tbl(['', '타구', '하드힛', '안타'], ['왼쪽', '좌중간', '가운데', '우중간', '오른쪽'].map((n, i) => [n, hitP.filter(p => dz(p) === i)]).filter(x => x[1].length).map(([n, l]) => [n, l.length, hh(l), H(l)])) + '<p class="small">빠져나간 곳을 적었으면 그곳, 아니면 처음 공을 잡은 수비수 기준입니다.</p></section>' : '') +
     (gp.length ? '<section><h3>안타가 빠져나간 곳</h3>' + tbl(['', '안타', '땅볼', '하드힛'], Object.keys(GAPS).map(k => [GAPS[k][0], gp.filter(p => p.gap === k)]).filter(x => x[1].length).map(([n, l]) => [n, l.length, l.filter(p => p.bt === '땅볼').length, hh(l)])) + '</section>' : '') +
-    (zs.length ? '<section><h3>위치별 스윙</h3><div class="zg">' + Array.from({ length: 25 }, (_, z) => { const l = zs.filter(p => p.z === z); return '<div class="' + (inZ(z) ? 'in' : '') + '">' + (l.length ? l.filter(p => isSw(p.r)).length + '/' + l.length : '') + '</div>'; }).join('') + '</div>' + zLab() + '<p class="small">스윙한 공 / 온 공. 굵은 테두리가 스트라이크존이고 포수가 보는 방향입니다.</p></section>' : '') + '</div>';
+    (zs.length ? '<section><h3>위치별 스윙</h3>' + sg('zf', [['a', '전체'], ['f', '초구'], ['t', '2스트라이크']], zf) + '<div class="zg" style="margin-top:12px">' + Array.from({ length: 25 }, (_, z) => { const l = zs.filter(p => p.z === z && (zf === 'a' || (zf === 'f' ? p.i === 0 : p.c.s === 2))); return '<div class="' + (inZ(z) ? 'in' : '') + '">' + (l.length ? l.filter(p => isSw(p.r)).length + '/' + l.length : '') + '</div>'; }).join('') + '</div>' + zLab() + '<p class="small">스윙한 공 / 온 공. 굵은 테두리가 스트라이크존이고 포수가 보는 방향입니다.</p></section>' : '') + '</div>';
   return h;
 }
 const inZ = z => z % 5 > 0 && z % 5 < 4 && z > 4 && z < 20;
+/* 위치: 칸(z)을 짚었으면 그 칸, 아니면 존 안(I)/밖(O)만 고른 값. 모르면 null */
+const zoneOf = p => p.z != null ? inZ(p.z) : p.io === 'I' ? true : p.io === 'O' ? false : null;
+const zPick = p => sg('io', [['I', '존 안'], ['O', '존 밖'], ['', '모름']], zoneOf(p) == null ? '' : zoneOf(p) ? 'I' : 'O') + '<p class="small">정확한 위치를 알면 아래 칸을 누르세요. 몰라도 됩니다.</p>' + zGrid(p.z);
+const setIO = (p, v) => { p.z = null; p.io = v; }, setZ = (p, z) => { if (p.z === z) p.z = null; else { p.z = z; p.io = ''; } };
 const zLab = () => cfg.bats ? '<div class="zl"><span>' + (cfg.bats === 'L' ? '바깥쪽' : '몸쪽') + '</span><span>' + (cfg.bats === 'L' ? '몸쪽' : '바깥쪽') + '</span></div>' : '';
 
 /* ---------- 입력 시트 ---------- */
@@ -242,12 +261,12 @@ const zGrid = v => '<div class="zg" role="group" aria-label="공 위치">' + Arr
 function pitchSheet(i) {
   const p = D.ps[i], fin = p.r === 'X' || p.r === 'H', prev = cnt(D.ps.slice(0, i));
   sheet((i + 1) + '구 · ' + PN[p.r], prev.b + '볼 ' + prev.s + '스트라이크에서 온 공', (fin ? '' : '<div class="sec"><b>결과</b>' + sg('r', ['B', 'S', 'M', 'F'].map(k => [k, PN[k]]), p.r) + '</div>') +
-    '<div class="sec"><b>구종</b>' + opt('ty', TYPES.map(t => [t, t]), p.t) + '</div><div class="sec"><b>위치 (포수가 보는 방향)</b>' + zGrid(p.z) + '</div><div class="foot">' + (fin ? '' : '<button class="btn red" data-del>이 공 삭제</button>') + '<button class="btn pri" data-close>확인</button></div>');
+    '<div class="sec"><b>구종</b>' + opt('ty', TYPES.map(t => [t, t]), p.t) + '</div><div class="sec"><b>위치 (포수가 보는 방향)</b>' + zPick(p) + '</div><div class="foot">' + (fin ? '' : '<button class="btn red" data-del>이 공 삭제</button>') + '<button class="btn pri" data-close>확인</button></div>');
   const top = $('sh').scrollTop;
   $('shB').onclick = e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset; let again = true;
     if (d.r) { const q = clone(D.ps); q[i].r = d.r; if (q.some((_, j) => j < q.length - 1 && ended(q.slice(0, j + 1)))) { toast('그러면 이 공 뒤에 타석이 이미 끝납니다'); return; } p.r = d.r; }
-    else if (d.ty) p.t = p.t === d.ty ? '' : d.ty; else if (d.z != null) p.z = p.z === +d.z ? null : +d.z;
+    else if (d.ty) p.t = p.t === d.ty ? '' : d.ty; else if (d.z != null) setZ(p, +d.z); else if (d.io != null) setIO(p, d.io);
     else if ('del' in d) { D.ps.splice(i, 1); keepD(); closeSheet(); render(); return; } else again = false;
     if (again) { keepD(); const y = $('sh').scrollTop; render(); pitchSheet(i); $('sh').scrollTop = y; }
   };
@@ -301,7 +320,7 @@ function drawR() {
       '<div class="sec"><label for="rQ">타구 메모</label>' + '<div class="opt" style="margin-bottom:8px">' + (d.h ? ['굴러서 뚫음', '코스가 좋았음', '빗맞고 떨어짐', '내야안타'] : ['정면으로 감', '호수비에 잡힘', '타이밍 늦음', '타이밍 빠름']).map(x => '<button type="button" data-qm="' + x + '" aria-pressed="' + R.qm.split(', ').includes(x) + '">' + x + '</button>').join('') + '</div><input id="rQ" value="' + esc(R.qm) + '" autocomplete="off" placeholder="직접 적기"></div>' : '') +
     '<div class="sec two"><div><b>타점</b>' + stp('rbi', R.rbi) + '</div><div><b>득점</b>' + sg('run', [['1', '홈인'], ['0', '없음']], R.run ? '1' : '0') + '</div></div>' +
     (on && R.code !== 'HR' ? '<div class="sec two"><div><b>도루</b>' + stp('sb', R.sb) + '</div><div><b>도루 실패</b>' + stp('cs', R.cs) + '</div></div>' : '') +
-    (lp && !R.part && !(R.first && R.noP) ? '<details id="rD"' + (detOpen ? ' open' : '') + '><summary>마지막 공 구종 · 위치' + (lp.t ? ': ' + esc(lp.t) : '') + '</summary>' + opt('ty', TYPES.map(t => [t, t]), lp.t) + '<div style="height:12px"></div>' + zGrid(lp.z) + '</details>' : '') +
+    (lp && !R.part && !(R.first && R.noP) ? '<details id="rD"' + (detOpen ? ' open' : '') + '><summary>마지막 공 구종 · 위치' + (lp.t ? ': ' + esc(lp.t) : '') + '</summary>' + opt('ty', TYPES.map(t => [t, t]), lp.t) + '<div style="height:12px"></div>' + zPick(lp) + '</details>' : '') +
     '<div class="sec"><label for="rM">메모</label><textarea id="rM" rows="2" placeholder="노린 공, 타이밍, 느낀 점">' + esc(R.memo) + '</textarea></div>' +
     '<div class="foot"><button class="btn" data-close>취소</button><button class="btn pri" data-ok>저장</button></div>');
   $('sh').scrollTop = y;
@@ -314,7 +333,7 @@ function drawR() {
     else if (q.qm) { const l = $('rQ').value.split(',').map(x => x.trim()).filter(Boolean), i = l.indexOf(q.qm); i < 0 ? l.push(q.qm) : l.splice(i, 1); $('rQ').value = l.join(', '); }
     else if (q.fp) R.noP = q.fp === '0'; else if (q.kc) { R.memo = $('rM').value; const m = R.memo; openResult(q.kc); R.memo = m; $('rM').value = m; return; }
     else if (q.q) R.q = R.q === q.q ? '' : q.q; else if (q.run) R.run = q.run === '1' || R.code === 'HR';
-    else if (q.ty) lp.t = lp.t === q.ty ? '' : q.ty; else if (q.z != null) lp.z = lp.z === +q.z ? null : +q.z;
+    else if (q.ty) lp.t = lp.t === q.ty ? '' : q.ty; else if (q.z != null) setZ(lp, +q.z); else if (q.io != null) setIO(lp, q.io);
     else if (q.st) { const [k, n] = q.st.split(':'); R[k] = Math.max(0, Math.min(k === 'rbi' ? 4 : 3, R[k] + +n)); } else return;
     drawR();
   };
@@ -331,7 +350,7 @@ function saveR() {
 function paSheet(g, p) {
   const n = g.pas.indexOf(p) + 1;
   sheet(n + '번째 타석 · ' + paText(p), g.date + ' vs ' + (g.opp || '상대'), '<div class="sec"><b>들어설 때</b>' + miniB(p.bs) + ' ' + p.inn + '회 ' + ['무사', '1사', '2사'][p.outs] + ' ' + baseTx(p.bs) + (p.us !== '' && p.us != null && p.them !== '' ? ' · ' + esc(p.us) + ':' + esc(p.them) : '') + (p.pit || p.hand ? '<br>투수 ' + esc([p.pit, p.hand ? (p.hand === 'L' ? '좌투' : '우투') : ''].filter(Boolean).join(' ')) : '') + '</div>' +
-    '<div class="sec"><b>공 하나하나</b>' + (p.ps.length ? tbl(['', '카운트', '결과', '구종'], p.ps.map((x, i) => { const c = cnt(p.ps.slice(0, i)); return [(i + 1) + '구', c.b + '-' + c.s, PN[x.r], esc(x.t || '')]; })) : '<span class="small">투구 기록이 없습니다.</span>') + (p.part && p.ps.length ? '<p class="small">투구가 일부만 기록된 타석입니다.</p>' : '') + '</div>' +
+    '<div class="sec"><b>공 하나하나</b>' + (p.ps.length ? tbl(['', '카운트', '결과', '구종', '존'], p.ps.map((x, i) => { const c = cnt(p.ps.slice(0, i)); return [(i + 1) + '구', c.b + '-' + c.s, PN[x.r], esc(x.t || ''), zoneOf(x) == null ? '' : zoneOf(x) ? '안' : '밖']; })) : '<span class="small">투구 기록이 없습니다.</span>') + (p.part && p.ps.length ? '<p class="small">투구가 일부만 기록된 타석입니다.</p>' : '') + '</div>' +
     '<div class="sec"><b>결과</b>' + esc(paText(p)) + ' ' + esc(BY[p.code].ko) + [gapTx(p), p.bt, p.q].filter(Boolean).map(x => ' · ' + esc(x)).join('') + ' ' + side(p) + (p.qm ? '<p>타구: ' + esc(p.qm) + '</p>' : '') + (p.memo ? '<p>' + esc(p.memo) + '</p>' : '') + '</div>' +
     '<div class="foot"><button class="btn" data-close>닫기</button><button class="btn pri" id="pE">고치기</button></div>');
   $('pE').onclick = () => { if (gid !== g.id) { gid = g.id; } if (!ed && D && D.ps && view === 'rec') keepD(); ed = p.id; D = clone({ inn: p.inn, outs: p.outs, bs: p.bs, pit: p.pit, hand: p.hand, us: p.us, them: p.them, ps: p.ps }); tab = PADS.find(x => x[2].includes(p.code))[0]; view = 'rec'; closeSheet(); render(); scrollTo(0, 0); };
@@ -435,6 +454,7 @@ $('v').addEventListener('click', e => {
   if (d.pa) { const [a, p] = d.pa.split('|'), x = games[a]; paSheet(x, x.pas.find(y => y.id === p)); return; }
   if (d.open) { open(d.open); return; } if (d.ge) { gameSheet(games[d.ge]); return; }
   if (d.gr) { grp = +d.gr; render(); return; }
+  if (d.zf) { const y = scrollY; zf = d.zf; render(); scrollTo(0, y); return; }
   if (d.a === 'new') gameSheet(); else if (d.a === 'imp') importSheet(); else if (d.a === 'bak') bakSheet(); else if (d.a === 'ctx') ctxSheet();
   else if (d.a === 'leave') { if (ed) leaveEdit(); keepD(); gid = null; render(); }
   else if (d.a === 'edX') { leaveEdit(); render(); }
