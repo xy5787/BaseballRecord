@@ -1049,6 +1049,26 @@ const era7 = (er, outs) => outs ? (er * 7 / (outs / 3)).toFixed(2) : '-';
 
 /* ---------- 박스스코어 · 내보내기 ---------- */
 const BCOL = [['PA', '타석'], ['AB', '타수'], ['R', '득점'], ['H', '안타'], ['D', '2루타'], ['T', '3루타'], ['HR', '홈런'], ['RBI', '타점'], ['BB', '볼넷'], ['HBP', '사구'], ['SO', '삼진'], ['SB', '도루'], ['CS', '도루실패'], ['BRO', '주루사'], ['SAC', '희생']];
+/* 우리 팀 승·패 투수. g.dec = {w|l: 직접 고른 이름, '-' = 없음}. 경기가 끝났거나 지난 날짜일 때만 표시 */
+function decOf(g, s) {
+  s = s || rep(g); if (!s.over && !((g.meta.date || '9') < today())) return null;
+  const d = BS.decision(s); if (!d) return null;
+  const k = d.win === (g.us || 0) ? 'w' : 'l', o = g.dec && g.dec[k], names = [...new Set(s.pit[g.us || 0].filter(p => p.BF || p.outs).map(p => p.name))], man = !!o && (o === '-' || names.includes(o));
+  return Object.assign({ k, lab: k === 'w' ? '승리투수' : '패전투수', auto: d[k], name: man ? (o === '-' ? '' : o) : d[k], man, names }, { d });
+}
+const decMark = (g, s, name) => { const x = decOf(g, s); return x && x.name === name ? (x.k === 'w' ? '승' : '패') : ''; };
+function decWhy(x) {
+  if (x.k === 'l') return '우리가 끝까지 되찾지 못한 리드의 결승 주자를 내보낸 투수입니다.';
+  const base = '수비 ' + x.d.inn + '이닝 경기의 선발 최소 이닝은 ' + x.d.need + '이닝입니다. ';
+  return base + (x.d.short ? '선발 ' + x.d.st + ' 선수가 ' + ip(x.d.stOuts) + '이닝이라, 구원투수 중 가장 오래 던진 투수를 골랐습니다.' : x.auto === x.d.st ? '선발 ' + x.d.st + ' 선수가 ' + ip(x.d.stOuts) + '이닝을 던졌고 리드가 끝까지 유지됐습니다.' : '마지막으로 리드를 잡았을 때의 투수입니다.');
+}
+function decCard(g, s) { const x = decOf(g, s); return x ? '<div class="vid"><span><b>' + x.lab + ' ' + esc(x.name || '없음') + '</b> <span class="small">(' + (x.man ? '직접 고름' : '자동') + ')</span></span><button class="btn" id="decE">바꾸기</button></div>' : ''; }
+function openDec(g) {
+  const x = decOf(g); if (!x) return;
+  openSheet(x.lab, g.meta.date + ' vs ' + g.teams[1 - (g.us || 0)].name, '<p>자동 판정: <b>' + esc(x.auto) + '</b>. ' + esc(decWhy(x)) + '</p><div class="chips">' + x.names.map(n => '<button data-dn="' + esc(n) + '" aria-pressed="' + (x.name === n) + '">' + esc(n) + '</button>').join('') + '<button data-dn="-" aria-pressed="' + !x.name + '">없음</button></div><div class="foot"><button class="btn" data-close>닫기</button><button class="btn" id="decA"' + (x.man ? '' : ' disabled') + '>자동으로</button></div>');
+  const set = v => { const go = () => { g.dec = Object.assign({}, g.dec); if (v) g.dec[x.k] = v; else delete g.dec[x.k]; save(g); closeSheet(); renderAll(); toast(x.lab + ': ' + (decOf(g).name || '없음')); }; if (rep(g).over) go(); else guard(g, go); };
+  document.querySelectorAll('[data-dn]').forEach(b => b.onclick = () => set(b.dataset.dn === x.auto ? '' : b.dataset.dn)); $('decA').onclick = () => set('');
+}
 const PCOL = [['IP', '이닝'], ['BF', '타자'], ['NP', '투구수(T)'], ['PS', 'S'], ['PB', 'B'], ['H', '피안타'], ['HR', '피홈런'], ['BB', '볼넷'], ['HBP', '사구'], ['SO', '삼진'], ['R', '실점'], ['ER', '자책'], ['ERA', '평균자책(7)']];
 const ip = o => Math.floor(o / 3) + (o % 3 ? '.' + (o % 3) : '');
 const avg = (h, ab) => ab ? (h / ab).toFixed(3).replace(/^0/, '') : '-';
@@ -1126,16 +1146,17 @@ function openVideoEdit(g) {
 
 function renderBox() {
   if (!G) { $('box').innerHTML = '<p class="small">경기를 먼저 고르세요.</p>'; return; }
-  let h = '<div class="scroll">' + lineSmall() + '</div>' + videoCard(G) + pitchInnHTML();
+  let h = '<div class="scroll">' + lineSmall() + '</div>' + decCard(G, S) + videoCard(G) + pitchInnHTML();
   [0, 1].forEach(t => {
     const rows = batRows(t), sum = k => rows.reduce((x, r) => x + r[k], 0);
     h += '<h3>' + esc(G.teams[t].name) + ' 타격</h3><div class="scroll"><table><thead><tr><th>타순</th><th class="l">선수</th>' + BCOL.map(c => '<th>' + c[1] + '</th>').join('') + '<th>타율</th></tr></thead><tbody>' +
       rows.map(r => '<tr><td>' + (r.s + 1) + '</td><td class="l">' + esc(r.name) + (r.no !== '' ? ' #' + esc(r.no) : '') + '</td>' + BCOL.map(c => '<td>' + r[c[0]] + '</td>').join('') + '<td>' + avg(r.H, r.AB) + '</td></tr>').join('') +
       '<tr style="font-weight:700"><td></td><td class="l">합계</td>' + BCOL.map(c => '<td>' + sum(c[0]) + '</td>').join('') + '<td>' + avg(sum('H'), sum('AB')) + '</td></tr></tbody></table></div>';
     h += '<h3>' + esc(G.teams[t].name) + ' 투수</h3><div class="scroll"><table><thead><tr><th class="l">투수</th>' + PCOL.map(c => '<th>' + c[1] + '</th>').join('') + '</tr></thead><tbody>' +
-      S.pit[t].map((p, i) => '<tr><td class="l">' + esc(BS.pLabel(p)) + '</td>' + PCOL.map(c => '<td>' + pcell(t, i, p, c[0]) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
+      S.pit[t].map((p, i) => '<tr><td class="l">' + esc(BS.pLabel(p)) + (t === US() && i === S.pit[t].findIndex(q => q.name === p.name) && decMark(G, S, p.name) ? ' <b>(' + decMark(G, S, p.name) + ')</b>' : '') + '</td>' + PCOL.map(c => '<td>' + pcell(t, i, p, c[0]) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
   });
   $('box').innerHTML = h;
+  if ($('decE')) $('decE').onclick = () => openDec(G);
   drawPitchInn();
   document.querySelectorAll('#v-box .dl').forEach(b => b.hidden = !dl);
 }
@@ -1148,8 +1169,8 @@ function batTable() {
   return rows;
 }
 function pitTable() {
-  const rows = [['날짜', '상대', '팀', '투수', '등번호'].concat(PCOL.map(c => c[1]))];
-  [US()].forEach(t => S.pit[t].forEach((p, i) => rows.push([G.meta.date, G.teams[1 - t].name, G.teams[t].name, p.name, p.no].concat(PCOL.map(c => pcell(t, i, p, c[0]))))));
+  const rows = [['날짜', '상대', '팀', '투수', '등번호', '승패'].concat(PCOL.map(c => c[1]))];
+  [US()].forEach(t => S.pit[t].forEach((p, i) => rows.push([G.meta.date, G.teams[1 - t].name, G.teams[t].name, p.name, p.no, i === S.pit[t].findIndex(q => q.name === p.name) ? decMark(G, S, p.name) : ''].concat(PCOL.map(c => pcell(t, i, p, c[0]))))));
   return rows;
 }
 function logTable() { return [['이닝', '기호', '내용', '메모']].concat(S.log.filter(l => l.kind !== 'half').map(l => [l.half || '', l.sym || '', l.text, l.memo || ''])); }
@@ -1372,7 +1393,7 @@ function renderGames() {
       const s = rep(g), us = g.us || 0, res = gameResult(s, g); if (res.r === '승') W++; if (res.r === '패') L++; if (res.r === '무') D++;
       const st = stageOf(g), vd = videoOf(g);
       const live = lockedByOther(g) && !s.over && Date.now() - (g.lock.at || 0) < 30 * 60000;
-      return '<li class="' + (G && g.id === G.id ? 'cur' : '') + '"><div class="t"><b>' + (live ? '<span class="chip po">기록 중 · ' + esc(g.lock.who || '다른 기기') + '</span>' : '') + (st ? '<span class="chip' + (st !== '정규리그' && st !== '예선' ? ' po' : '') + '">' + esc(st) + '</span>' : '') + esc(g.meta.date) + ' vs ' + esc(g.teams[1 - us].name) + (g.demo ? ' · 예시' : '') + '</b><span class="small">' + (us ? '말공' : '초공') + (g.meta.league ? ' · ' + esc(g.meta.league) : '') + ' · ' + res.rf + ' : ' + res.ra + ' ' + (s.over ? res.r : BS.halfLabel(s.inning, s.half) + ' 진행 중') + '</span></div>' +
+      return '<li class="' + (G && g.id === G.id ? 'cur' : '') + '"><div class="t"><b>' + (live ? '<span class="chip po">기록 중 · ' + esc(g.lock.who || '다른 기기') + '</span>' : '') + (st ? '<span class="chip' + (st !== '정규리그' && st !== '예선' ? ' po' : '') + '">' + esc(st) + '</span>' : '') + esc(g.meta.date) + ' vs ' + esc(g.teams[1 - us].name) + (g.demo ? ' · 예시' : '') + '</b><span class="small">' + (us ? '말공' : '초공') + (g.meta.league ? ' · ' + esc(g.meta.league) : '') + ' · ' + res.rf + ' : ' + res.ra + ' ' + (s.over ? res.r : BS.halfLabel(s.inning, s.half) + ' 진행 중') + (x => x && x.name ? ' · ' + x.lab + ' ' + esc(x.name) : '')(decOf(g, s)) + '</span></div>' +
         '<button class="btn pri" data-open="' + esc(g.id) + '">열기</button>' + (vd ? vidLink(vd, '', '영상') : '') + (g.demo ? '' : '<button class="btn" data-send="' + esc(g.id) + '">보내기</button>') + '<button class="btn" data-comp="' + esc(g.id) + '">대회 변경</button><button class="btn" data-del="' + esc(g.id) + '">삭제</button></li>';
     }).join('');
     return '<li style="display:block;border:0;padding:0"><details class="fold" data-fold="' + esc(k) + '"' + (openFolds.has(k) ? ' open' : '') + '><summary><b>' + esc(season) + ' · ' + esc(comp) + '</b><span class="rec">' + gs.length + '경기 · ' + W + '승 ' + L + '패' + (D ? ' ' + D + '무' : '') + '</span><button class="btn" data-foldstat="' + esc(k) + '">누적 보기</button></summary><ul class="gl">' + items + '</ul></details></li>';
@@ -1603,7 +1624,7 @@ function renderPlayer() {
     h += '<h3>타격</h3><div class="kpi">' + k(batText(b, 'AVG'), '타율') + k(batText(b, 'OBP'), '출루율') + k(batText(b, 'SLG'), '장타율') + k(batText(b, 'OPS'), 'OPS') + k(b.PA, '타석') + k(b.H, '안타') + k(b.HR, '홈런') + k(b.RBI, '타점') + k(b.SB, '도루') + '</div>';
   }
   if (p) {
-    h += '<h3>투구</h3><div class="kpi">' + k(pitText(p, 'ERA'), '평균자책(7)') + k(pitText(p, 'IP'), '이닝') + k(pitText(p, 'WHIP'), 'WHIP') + k(p.SO, '삼진') + k(p.BB + p.HBP, '4사구') + k(p.H, '피안타') + k(p.R + '/' + pitText(p, 'ER'), '실점/자책') + '</div>';
+    h += '<h3>투구</h3><div class="kpi">' + k(pitText(p, 'ERA'), '평균자책(7)') + k(p.W + '-' + p.L, '승-패') + k(pitText(p, 'IP'), '이닝') + k(pitText(p, 'WHIP'), 'WHIP') + k(p.SO, '삼진') + k(p.BB + p.HBP, '4사구') + k(p.H, '피안타') + k(p.R + '/' + pitText(p, 'ER'), '실점/자책') + '</div>';
   }
   h += rollingHTML(list, plName);
   h += orderSplitHTML(list, plName);
@@ -1617,8 +1638,8 @@ function renderPlayer() {
   if (br.length) h += '<h3>경기별 타격</h3><div class="scroll"><table class="ps" style="min-width:0"><thead><tr><th class="l">날짜</th><th class="l">상대</th><th class="l">대회</th><th>타석</th><th>타수</th><th>안타</th><th>홈런</th><th>타점</th><th>득점</th><th>4사구</th><th>삼진</th><th>도루</th><th class="l">타석 결과</th></tr></thead><tbody>' +
     br.map(r => '<tr><td class="l">' + esc(r.g.meta.date) + '</td><td class="l">' + esc(r.g.teams[1 - (r.g.us || 0)].name) + ' <span class="small">' + r.res.rf + ':' + r.res.ra + ' ' + (r.res.r || '') + '</span></td><td class="l">' + esc(compOf(r.g) + (stageOf(r.g) ? ' ' + stageOf(r.g) : '')) + '</td><td>' + r.bat.PA + '</td><td>' + r.bat.AB + '</td><td>' + r.bat.H + '</td><td>' + r.bat.HR + '</td><td>' + r.bat.RBI + '</td><td>' + r.bat.R + '</td><td>' + (r.bat.BB + r.bat.HBP) + '</td><td>' + r.bat.SO + '</td><td>' + r.bat.SB + '</td><td class="l">' + esc(r.seq.join(', ')) + '</td></tr>').join('') + '</tbody></table></div>';
   const pr = rows.filter(r => r.pit);
-  if (pr.length) h += '<h3>경기별 투구</h3><div class="scroll"><table class="ps" style="min-width:0"><thead><tr><th class="l">날짜</th><th class="l">상대</th><th>이닝</th><th>타자</th><th>투구수</th><th>피안타</th><th>4사구</th><th>삼진</th><th>실점</th><th>자책</th><th>평균자책(7)</th></tr></thead><tbody>' +
-    pr.map(r => '<tr><td class="l">' + esc(r.g.meta.date) + '</td><td class="l">' + esc(r.g.teams[1 - (r.g.us || 0)].name) + '</td><td>' + ip(r.pit.outs) + '</td><td>' + r.pit.BF + '</td><td>' + (r.pit.NP || '-') + '</td><td>' + r.pit.H + '</td><td>' + (r.pit.BB + r.pit.HBP) + '</td><td>' + r.pit.SO + '</td><td>' + r.pit.R + '</td><td>' + r.pit.ER + '</td><td>' + era7(r.pit.ER, r.pit.outs) + '</td></tr>').join('') + '</tbody></table></div>';
+  if (pr.length) h += '<h3>경기별 투구</h3><div class="scroll"><table class="ps" style="min-width:0"><thead><tr><th class="l">날짜</th><th class="l">상대</th><th>승패</th><th>이닝</th><th>타자</th><th>투구수</th><th>피안타</th><th>4사구</th><th>삼진</th><th>실점</th><th>자책</th><th>평균자책(7)</th></tr></thead><tbody>' +
+    pr.map(r => '<tr><td class="l">' + esc(r.g.meta.date) + '</td><td class="l">' + esc(r.g.teams[1 - (r.g.us || 0)].name) + '</td><td>' + (decMark(r.g, null, plName) || '-') + '</td><td>' + ip(r.pit.outs) + '</td><td>' + r.pit.BF + '</td><td>' + (r.pit.NP || '-') + '</td><td>' + r.pit.H + '</td><td>' + (r.pit.BB + r.pit.HBP) + '</td><td>' + r.pit.SO + '</td><td>' + r.pit.R + '</td><td>' + r.pit.ER + '</td><td>' + era7(r.pit.ER, r.pit.outs) + '</td></tr>').join('') + '</tbody></table></div>';
   out.innerHTML = h;
   $('plBack').onclick = () => show('stats');
   $('plEdit').onclick = () => { if (rp) openRosterEdit(plName); else { openRosterEdit(''); $('reN').value = plName; } };
@@ -2599,17 +2620,18 @@ function aggregate(list) {
     const er = g.meta.er || {};
     S.pit[us].forEach((p, i) => {
       if (!p.BF && !p.outs && !p.NP) return;
-      const a = pit[p.name] || (pit[p.name] = { name: p.name, no: p.no, G: 0, outs: 0, BF: 0, NP: 0, PS: 0, PB: 0, H: 0, HR: 0, BB: 0, HBP: 0, SO: 0, R: 0, ER: 0, erMiss: 0 });
+      const a = pit[p.name] || (pit[p.name] = { name: p.name, no: p.no, G: 0, W: 0, L: 0, outs: 0, BF: 0, NP: 0, PS: 0, PB: 0, H: 0, HR: 0, BB: 0, HBP: 0, SO: 0, R: 0, ER: 0, erMiss: 0 });
       if (!seenP.has(p.name)) { a.G++; seenP.add(p.name); }
       ['outs', 'BF', 'NP', 'PS', 'PB', 'H', 'HR', 'BB', 'HBP', 'SO', 'R'].forEach(k => a[k] += p[k] || 0);
       a.ER += erOf(g, us, i, p);
     });
+    const dc = decOf(g, S); if (dc && dc.name && pit[dc.name]) pit[dc.name][dc.k === 'w' ? 'W' : 'L']++;
   });
   return { bat: Object.values(bat), pit: Object.values(pit), rec };
 }
 const rate = (n, d, k) => d ? (n / d).toFixed(k == null ? 3 : k).replace(/^0(?=\.)/, '') : '-';
 const BCOLS = [['name', '선수'], ['G', '경기'], ['PA', '타석'], ['AB', '타수'], ['H', '안타'], ['D', '2루타'], ['T', '3루타'], ['HR', '홈런'], ['R', '득점'], ['RBI', '타점'], ['BB', '볼넷'], ['HBP', '사구'], ['SO', '삼진'], ['SB', '도루'], ['CS', '도루실패'], ['BRO', '주루사'], ['SAC', '희생'], ['AVG', '타율'], ['OBP', '출루율'], ['SLG', '장타율'], ['OPS', 'OPS']];
-const PCOLS = [['name', '투수'], ['G', '경기'], ['IP', '이닝'], ['BF', '타자'], ['NP', '투구수'], ['PS', 'S'], ['PB', 'B'], ['H', '피안타'], ['HR', '피홈런'], ['BB4', '4사구'], ['SO', '삼진'], ['R', '실점'], ['ER', '자책'], ['ERA', '평균자책(7)'], ['WHIP', 'WHIP']];
+const PCOLS = [['name', '투수'], ['G', '경기'], ['W', '승'], ['L', '패'], ['IP', '이닝'], ['BF', '타자'], ['NP', '투구수'], ['PS', 'S'], ['PB', 'B'], ['H', '피안타'], ['HR', '피홈런'], ['BB4', '4사구'], ['SO', '삼진'], ['R', '실점'], ['ER', '자책'], ['ERA', '평균자책(7)'], ['WHIP', 'WHIP']];
 function batVal(b, k) {
   const tb = b.H + b.D + 2 * b.T + 3 * b.HR, ob = b.AB + b.BB + b.HBP + b.SF;
   if (k === 'AVG') return b.AB ? b.H / b.AB : -1;
@@ -2642,7 +2664,7 @@ if (stTab === 'tbl' || !(['bat', 'pit'].includes(stTab) || ST_TABS.some(x => x[0
 let stTeam = ['bat', 'pit'].includes(stTab) ? 'inn' : stTab;
 const GRP = {
   bat: [['비율', ['PA', 'AVG', 'OBP', 'SLG', 'OPS'], 'OPS'], ['안타', ['AB', 'H', 'D', 'T', 'HR'], 'H'], ['타점', ['RBI', 'R', 'BB', 'HBP', 'SO'], 'RBI'], ['주루', ['G', 'SB', 'CS', 'BRO', 'SAC'], 'SB'], ['전체', null]],
-  pit: [['성적', ['G', 'IP', 'ERA', 'WHIP', 'SO'], 'IP'], ['내준 것', ['H', 'HR', 'BB4', 'R', 'ER'], 'R'], ['투구', ['BF', 'NP', 'PS', 'PB'], 'NP'], ['전체', null]]
+  pit: [['성적', ['W', 'L', 'IP', 'ERA', 'WHIP', 'SO'], 'IP'], ['내준 것', ['H', 'HR', 'BB4', 'R', 'ER'], 'R'], ['투구', ['G', 'BF', 'NP', 'PS', 'PB'], 'NP'], ['전체', null]]
 };
 const stGrp = { bat: 0, pit: 0 };
 function renderStats() {

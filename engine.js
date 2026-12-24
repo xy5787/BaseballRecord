@@ -138,7 +138,7 @@ function newState(game) {
     cells: [], grid: {}, col: [1, 0], maxCol: [0, 0], colInn: [{}, {}], lastCell: [null, null],
     slots: L, pit: game.teams.map((tm, i) => [newP(i !== (game.us || 0) && (!tm.pitcher || !tm.pitcher.name || tm.pitcher.name === '상대 투수') ? Object.assign({}, tm.pitcher, { name: '1번 투수' }) : tm.pitcher)]), pc: [0, 0], pcOff: [],
     bat: {}, batKeys: [], count: { b: 0, s: 0 }, log: [], over: false, halfPA: 0, suggest: null, evCount: 0,
-    pseq: '', seg: [[], []], bb4: [0, 0], paN: {}, xo: 0, xoAt: {}, hz: 0, hEnd: {},
+    pseq: '', seg: [[], []], bb4: [0, 0], paN: {}, xo: 0, xoAt: {}, sl: [], lastP: [0, 0], fp: [null, null], hz: 0, hEnd: {},
   };
   newSeg(S);
   return S;
@@ -184,6 +184,7 @@ const XOUT = ['E', 'KE', 'KPB'];
 function chargeRun(S, f, r, effTeam) {
   const idx = r.resp != null ? r.resp : S.pc[f], P = S.pit[f][idx];
   P.R++;
+  S.sl.push({ t: 1 - f, resp: idx, rec: S.lastP[1 - f] }); // 승패 판정용: 득점한 팀, 책임 투수, 득점 팀의 직전 투수
   const eff = idx === S.pc[f] ? effTeam - (S.xoAt[idx] || 0) : effTeam;
   if (r.earned !== false && !r.aided && eff < 3) { P.ER++; return true; }
   return false;
@@ -201,6 +202,7 @@ function applyPA(S, ev, game, idx) {
   const t = S.half, f = 1 - t, d = BY[ev.code];
   const n = S.slots[t].length;
   const s = ev.slot != null ? ev.slot : S.next[t];
+  S.lastP[f] = S.pc[f]; if (S.fp[f] == null) S.fp[f] = S.pc[f];
   let col = S.col[t];
   if (S.grid[t + ':' + s + ':' + col] != null) { col = ++S.col[t]; S.colInn[t][col] = S.inning; }
   S.colInn[t][col] = S.colInn[t][col] || S.inning;
@@ -504,6 +506,20 @@ function autoRBI(S, ev) {
   return n;
 }
 
+/* 승리투수·패전투수. 선발 최소 이닝은 팀 수비 이닝에 따라: 7이닝 이상 4, 5~6이닝 3, 4이닝 이하 2
+   승: 마지막으로 잡은 리드(동점이 되면 다시 계산) 때의 투수. 선발이 최소 이닝을 못 채우면 가장 오래 던진 구원(같으면 실점 적은, 먼저 나온 투수)
+   패: 그 리드를 내준 결승 주자의 책임 투수 */
+function winNeed(inn) { return inn >= 7 ? 4 : inn >= 5 ? 3 : Math.min(2, Math.max(1, inn)); }
+function decision(S) {
+  const R = [total(S.runs[0]), total(S.runs[1])]; if (R[0] === R[1]) return null;
+  const w = R[0] > R[1] ? 0 : 1, sc = [0, 0]; let k = null;
+  S.sl.forEach(x => { const was = sc[w] > sc[1 - w]; sc[x.t]++; if (!was && sc[w] > sc[1 - w]) k = x; });
+  if (!k) return null;
+  const by = {}; S.pit[w].forEach((p, i) => { if (!p.BF && !p.outs) return; const a = by[p.name] || (by[p.name] = { name: p.name, i, outs: 0, R: 0 }); a.outs += p.outs; a.R += p.R; });
+  const L = Object.values(by), inn = Math.ceil(L.reduce((x, a) => x + a.outs, 0) / 3), need = winNeed(inn), st = S.pit[w][S.fp[w] || 0].name, rec = S.pit[w][k.rec].name, rel = L.filter(a => a.name !== st).sort((x, y) => y.outs - x.outs || x.R - y.R || x.i - y.i);
+  const short = rec === st && (by[st] || { outs: 0 }).outs < need * 3 && rel.length > 0;
+  return { win: w, w: short ? rel[0].name : rec, l: S.pit[1 - w][k.resp].name, need, inn, short, st, stOuts: (by[st] || { outs: 0 }).outs };
+}
 /* 다음 타자가 기록지 몇 번째 열에 적히는지 */
 function nextCell(S) {
   const t = S.half, s = S.next[t];
@@ -511,6 +527,6 @@ function nextCell(S) {
   return { t, s, col, newCol: col !== S.col[t] || !S.halfPA };
 }
 
-const api = { outInfo, POS, CODES, BY, RUNS, RBY, BASE, notation, runNotation, tracked, halfLabel, replay, validate, defaults, runDefaults, autoRBI, nextCell, cur, pLabel, total, curP };
+const api = { outInfo, POS, CODES, BY, RUNS, RBY, BASE, notation, runNotation, tracked, halfLabel, replay, validate, defaults, runDefaults, autoRBI, decision, nextCell, cur, pLabel, total, curP };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BS = api;
 })(typeof window !== 'undefined' ? window : globalThis);

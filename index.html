@@ -422,6 +422,13 @@ td.l,th.l{text-align:left}
     <li>편집 지점에서는 기록 화면이 그 시점 상황으로 돌아가고(주황색 띠), 누르는 기록이 그 자리에 들어갑니다. ◀ ▶로 타석 단위로 옮기고, <b>편집 끝내기</b>를 누르면 현재로 돌아옵니다.</li>
     <li>뒤의 기록은 지워지지 않고 자동으로 다시 계산됩니다. 앞이 바뀌어 맞지 않게 된 기록은 목록으로 알려 주고, <b>자동으로 맞추기</b>로 밀어내기 진루 등을 다시 맞출 수 있습니다.</li>
   </ul>
+  <h3>승리투수·패전투수</h3>
+  <ul class="rules">
+    <li><b>선발 최소 이닝</b>은 우리 수비 이닝에 따라 다름: 7이닝이면 4이닝, 5~6이닝이면 3이닝, 4이닝 이하면 2이닝.</li>
+    <li><b>승</b>: 마지막으로 리드를 잡았을 때의 투수. 동점이 되면 다시 계산. 선발이 최소 이닝을 못 채우면 가장 오래 던진 구원투수(같으면 실점이 적은 투수).</li>
+    <li><b>패</b>: 끝까지 되찾지 못한 리드의 결승 주자를 내보낸 투수. 이닝 조건 없음. 무승부는 둘 다 없음.</li>
+    <li>경기를 끝내면 자동으로 정해지고, <b>박스</b> 탭의 <b>바꾸기</b>에서 직접 고칠 수 있음.</li>
+  </ul>
   <h3>프로그램이 알아서 하는 것</h3>
   <ul class="rules">
     <li>다음 타자 순서, 이닝 교대, 아웃 카운트, 볼카운트 초기화</li>
@@ -804,7 +811,7 @@ form.ng input,form.ng select,.sel,.sh input,.sh select{padding-block:8px}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script>window.APP_VERSION = 'v48';</script>
+<script>window.APP_VERSION = 'v49';</script>
 <script src="firebase-config.js"></script>
 <script src="engine.js"></script>
 <script src="app.js"></script>
