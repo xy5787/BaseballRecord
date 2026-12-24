@@ -111,7 +111,11 @@ function autoRBI(code, bs, outs) {
   if (['BB', 'IBB', 'HBP', 'CI'].includes(code)) return bs === 7 ? 1 : 0;
   return code === 'SF' ? 1 : 0;
 }
-const seqHTML = pa => '<span class="sq">' + pa.ps.map(p => '<span class="' + p.r + '">' + PS[p.r] + '</span>').join('') + (pa.part && pa.ps.length ? '…' : '') + '</span>';
+/* 견제(P)·투구판에서 발 뗌(D): 공이 아니므로 ps와 따로 둠. at = 그 전까지 던진 공 수, b = 견제한 베이스, o = 결과 */
+const EN = { P: '견제', D: '발 뗌' }, ES = { P: '견', D: '뗌' }, evs = o => o.ev || [];
+const seqList = o => { const l = []; for (let i = 0; i <= o.ps.length; i++) { evs(o).forEach((e, j) => { if (Math.min(e.at, o.ps.length) === i) l.push({ e, j }); }); if (i < o.ps.length) l.push({ p: o.ps[i], i }); } return l; };
+const evTx = e => EN[e.k] + (e.k === 'P' && e.b ? ' ' + e.b + '루' : '') + (e.o ? ' ' + e.o : '');
+const seqHTML = pa => '<span class="sq">' + seqList(pa).map(x => x.e ? '<span class="V">' + ES[x.e.k] + '</span>' : '<span class="' + x.p.r + '">' + PS[x.p.r] + '</span>').join('') + (pa.part && pa.ps.length ? '…' : '') + '</span>';
 const paText = pa => BS.notation(pa.code, pa.fld);
 const side = pa => [pa.rbi ? 'RBI ' + pa.rbi : '', pa.sb ? 'SB' + (pa.sb > 1 ? pa.sb : '') : '', pa.cs ? 'CS' : ''].filter(Boolean).join(' ') + (pa.run && pa.code !== 'HR' ? ' <span class="ck" title="득점">✓</span>' : pa.run ? ' <span class="ck" title="득점">✓</span>' : '');
 
@@ -132,7 +136,7 @@ function pitches(list) { const o = []; list.forEach(pa => { if (pa.part || !pa.p
 /* ---------- 상태 ---------- */
 let view = 'rec', gid = null, D = null, ed = null, tab = 'hit', R = null;
 const G = () => gid && games[gid] && !games[gid].del ? games[gid] : null;
-const fresh = g => { const l = g.pas[g.pas.length - 1]; return { inn: l ? l.inn + 2 : 1, outs: 0, bs: 0, pit: l ? l.pit : '', hand: l ? l.hand : '', us: '', them: '', ps: [] }; };
+const fresh = g => { const l = g.pas[g.pas.length - 1]; return { inn: l ? l.inn + 2 : 1, outs: 0, bs: 0, pit: l ? l.pit : '', hand: l ? l.hand : '', us: '', them: '', ps: [], ev: [] }; };
 const keepD = () => { if (!ed && gid) { try { localStorage.setItem(K('draft'), JSON.stringify({ gid, D })); } catch (e) {} } };
 function open(id) { gid = id; ed = null; const d = rd(K('draft'), null); D = d && d.gid === id && d.D ? d.D : fresh(games[id]); tab = 'hit'; view = 'rec'; render(); scrollTo(0, 0); }
 
@@ -156,8 +160,9 @@ function vRec() {
     '<div class="ctx"><div class="dia" role="group" aria-label="주자">' + [2, 3, 1].map(b => '<button type="button" class="b' + b + '" data-b="' + b + '" aria-label="' + b + '루 주자" aria-pressed="' + has(D.bs, b) + '"><i></i></button>').join('') + '<em>' + baseTx(D.bs) + '</em></div>' +
     '<div class="r">' + stp('inn', D.inn, '회') + sg('o', [[0, '무사'], [1, '1사'], [2, '2사']], D.outs) + '</div>' +
     '<button type="button" class="more" data-a="ctx"><span>' + (more ? esc(more) : '투수 좌우 · 이름 · 점수') + '</span><b>' + (more ? '고치기' : '적기') + '</b></button></div>' +
-    '<div class="chips">' + (D.ps.length ? D.ps.map((p, i) => '<button type="button" class="pc ' + p.r + '" data-pi="' + i + '" aria-label="' + (i + 1) + '구 ' + PN[p.r] + (p.t ? ' ' + p.t : '') + '">' + PS[p.r] + (p.t || zoneOf(p) != null ? '<small>' + esc(p.t ? p.t.slice(0, 2) : zoneOf(p) ? '존안' : '존밖') + '</small>' : '') + '</button>').join('') + '<button type="button" class="btn" data-a="undo" style="margin-left:auto">되돌리기</button>' : '<span class="small" style="margin:0">첫 공부터 누르세요. 적은 공을 누르면 구종과 위치를 더할 수 있습니다.</span>') + '</div>' +
+    '<div class="chips">' + (D.ps.length + evs(D).length ? seqList(D).map(({ p, i, e, j }) => e ? '<button type="button" class="pc V" data-ei="' + j + '" aria-label="' + esc(evTx(e)) + '">' + ES[e.k] + (e.b ? '<small>' + e.b + '루</small>' : '') + '</button>' : '<button type="button" class="pc ' + p.r + '" data-pi="' + i + '" aria-label="' + (i + 1) + '구 ' + PN[p.r] + (p.t ? ' ' + p.t : '') + '">' + PS[p.r] + (p.t || zoneOf(p) != null ? '<small>' + esc(p.t ? p.t.slice(0, 2) : zoneOf(p) ? '존안' : '존밖') + '</small>' : '') + '</button>').join('') + '<button type="button" class="btn" data-a="undo" style="margin-left:auto">되돌리기</button>' : '<span class="small" style="margin:0">첫 공부터 누르세요. 적은 공을 누르면 구종과 위치를 더할 수 있습니다.</span>') + '</div>' +
     '<div class="pitch">' + ['B', 'S', 'M', 'F'].map(k => '<button type="button" data-p="' + k + '"' + (end ? ' disabled' : '') + '>' + PN[k] + '</button>').join('') + '</div>' +
+    '<div class="evb"><button type="button" class="btn" data-e="P"' + (end || !D.bs ? ' disabled' : '') + '>견제</button><button type="button" class="btn" data-e="D"' + (end ? ' disabled' : '') + '>투구판에서 발 뗌</button></div>' +
     '<div class="tabs" role="tablist">' + PADS.map(([k, l]) => '<button type="button" role="tab" data-t="' + k + '" aria-selected="' + (tab === k) + '">' + l + '</button>').join('') + '</div>' +
     '<div class="pad">' + PADS.find(x => x[0] === tab)[2].map(k => { const y = k === 'KO' ? 'K 2→3' : BY[k].sym; return '<button type="button" data-c="' + k + '"><b' + (y.length > 4 ? ' class="lg"' : '') + '>' + y + '</b><span>' + KEYL[k] + '</span></button>'; }).join('') + '</div>' +
     (ed ? '<div class="row" style="margin-top:12px"><button class="btn" data-a="edX">고치기 취소</button><button class="btn red" data-a="edDel">이 타석 삭제</button><button class="btn pri" data-a="edOk" style="flex:1">결과 확인 · 저장</button></div>' : '') +
@@ -182,7 +187,7 @@ function gameTable(list) {
 function vLog() {
   const l = all();
   return '<h2>기록지</h2><div class="row"><button class="btn pri" data-a="new">새 경기</button><button class="btn" data-a="imp">팀 기록에서 가져오기</button><button class="btn" data-a="bak">복사 · 백업</button></div>' +
-    (l.length ? '<p class="small">칸을 누르면 그 타석의 공 하나하나를 볼 수 있습니다.<br>B=볼, S=스트라이크, 헛=헛스윙, F=파울, 타=타격, 사=사구</p>' + gameTable(l) : '<p class="small">아직 경기가 없습니다.</p>');
+    (l.length ? '<p class="small">칸을 누르면 그 타석의 공 하나하나를 볼 수 있습니다.<br>B=볼, S=스트라이크, 헛=헛스윙, F=파울, 타=타격, 사=사구, 견=견제, 뗌=투구판에서 발 뗌</p>' + gameTable(l) : '<p class="small">아직 경기가 없습니다.</p>');
 }
 
 /* ---------- 분석 ---------- */
@@ -233,6 +238,9 @@ function vStat() {
     const q2 = Q.filter(p => p.c.s === 2), s2 = q2.filter(p => isSw(p.r)), t2 = [...new Set(q2.map(p => p.pa))];
     if (t2.length) h += '<h3>2스트라이크에서</h3><div id="two">' + met('스윙했을 때 맞힘 (파울 포함)', n(s2, p => p.r !== 'M'), s2.length, '스윙') + met('삼진으로 끝남', n(t2, p => BY[p.code].so), t2.length, '타석') + '<div class="mt"><span>몰린 뒤 본 공</span><b>' + (q2.length / t2.length).toFixed(1) + '개</b><div></div><small>타석 ' + t2.length + '</small></div></div>';
   }
+  /* 견제·발 뗌과 바로 다음 공 */
+  const ea = P.flatMap(pa => evs(pa).map(e => ({ e, pa }))), nx = k => Q.filter(q => evs(q.pa).some(e => e.k === k && e.at === q.i));
+  if (ea.length) { const rn = P.filter(p => p.bs).length, pk = ea.filter(x => x.e.k === 'P'); h += '<h3>견제와 발 뗌</h3><p>견제 <b>' + pk.length + '번</b>' + (pk.length && rn ? ' (주자 있는 ' + rn + '타석에서)' : '') + ', 발 뗌 <b>' + (ea.length - pk.length) + '번</b></p><div id="evt">' + tbl(['바로 다음 공', '공', '직구', '변화구', '스윙'], ['P', 'D'].map(k => [EN[k] + ' 뒤', nx(k)]).filter(x => x[1].length).map(([t, l]) => [t, l.length, l.filter(p => p.t === '직구' || p.t === '투심·싱커').length, l.filter(p => ['슬라이더', '커브', '체인지업', '스플리터'].includes(p.t)).length, l.filter(p => isSw(p.r)).length])) + '</div><p class="small">개수가 적어 비율 대신 개수로 보여줍니다. 직구와 변화구는 구종을 적은 공만 셉니다.</p>'; }
   /* 운의 균형: 두 개수 차이가 우연 범위(부호 검정 근사)를 넘을 때만 방향을 말함 */
   const wl = bt.filter(p => p.q === '하드힛' || p.q === '정타'), pl = bt.filter(p => p.q === '보통' || p.q === '빗맞음'), bad = n(wl, p => !BY[p.code].b), good = n(pl, p => BY[p.code].h);
   if (bt.length) h += '<h3>운의 균형</h3><div id="luck">' + tbl(['', '타구', '안타', '아웃'], [['잘 맞음', wl.length, n(wl, p => BY[p.code].h), bad], ['잘 맞지 않음', pl.length, good, n(pl, p => !BY[p.code].b)]]) + '<p>' + '잘 맞았는데 아웃 <b>' + bad + '개</b>, 잘 맞지 않은 안타 <b>' + good + '개</b>. ' + (Math.abs(bad - good) < 1.96 * Math.sqrt(bad + good) || bad === good ? '차이가 작아 운이 어느 쪽이었다고 말하기 어렵습니다.' : bad > good ? '타구에 비해 안타가 적게 나왔습니다. 타율이 실력보다 낮게 보일 수 있습니다.' : '타구에 비해 안타가 많이 나왔습니다. 타율이 실력보다 높게 보일 수 있습니다.') + '</p></div>';
@@ -267,9 +275,14 @@ function pitchSheet(i) {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset; let again = true;
     if (d.r) { const q = clone(D.ps); q[i].r = d.r; if (q.some((_, j) => j < q.length - 1 && ended(q.slice(0, j + 1)))) { toast('그러면 이 공 뒤에 타석이 이미 끝납니다'); return; } p.r = d.r; }
     else if (d.ty) p.t = p.t === d.ty ? '' : d.ty; else if (d.z != null) setZ(p, +d.z); else if (d.io != null) setIO(p, d.io);
-    else if ('del' in d) { D.ps.splice(i, 1); keepD(); closeSheet(); render(); return; } else again = false;
+    else if ('del' in d) { D.ps.splice(i, 1); evs(D).forEach(e => { if (e.at > i) e.at--; }); keepD(); closeSheet(); render(); return; } else again = false;
     if (again) { keepD(); const y = $('sh').scrollTop; render(); pitchSheet(i); $('sh').scrollTop = y; }
   };
+}
+function evSheet(j) {
+  const e = D.ev[j], prev = cnt(D.ps.slice(0, e.at));
+  sheet(EN[e.k], prev.b + '볼 ' + prev.s + '스트라이크에서', (e.k === 'P' ? '<div class="sec"><b>베이스</b>' + sg('eb', [1, 2, 3].map(b => [b, b + '루']), e.b) + '</div><div class="sec"><b>결과</b>' + sg('eo', [['', '세이프'], ['아웃', '아웃'], ['악송구', '악송구']], e.o || '') + '</div>' : '<p>투수가 투구판에서 발을 뺀 것으로 기록됐습니다.</p>') + '<div class="foot"><button class="btn red" data-del>삭제</button><button class="btn pri" data-close>확인</button></div>');
+  $('shB').onclick = x => { const b = x.target.closest('button'); if (!b) return; const d = b.dataset; if (d.eb) e.b = +d.eb; else if (d.eo != null) e.o = d.eo; else if ('del' in d) { D.ev.splice(j, 1); keepD(); closeSheet(); render(); return; } else return; keepD(); render(); evSheet(j); };
 }
 function ctxSheet() {
   const names = [...new Set(all().flatMap(g => g.pas.map(p => p.pit)).filter(Boolean))].slice(0, 30);
@@ -340,7 +353,7 @@ function drawR() {
 }
 function saveR() {
   const g = G(); if ($('rM')) R.memo = $('rM').value.trim(); if ($('rQ')) R.qm = $('rQ').value.trim();
-  const np = R.first && R.noP, pa = { id: ed || uid(), inn: D.inn, outs: D.outs, bs: D.bs, pit: D.pit || '', hand: D.hand || '', us: D.us === undefined ? '' : D.us, them: D.them === undefined ? '' : D.them, ps: np ? [] : R.ps, part: !!(R.part || np), code: R.code, fld: R.fld, q: R.q, bt: R.bt, gap: R.gap, qm: R.qm, rbi: R.rbi, run: !!R.run, sb: R.sb, cs: R.cs, memo: R.memo };
+  const np = R.first && R.noP, pa = { id: ed || uid(), inn: D.inn, outs: D.outs, bs: D.bs, pit: D.pit || '', hand: D.hand || '', us: D.us === undefined ? '' : D.us, them: D.them === undefined ? '' : D.them, ps: np ? [] : R.ps, ev: clone(evs(D)).map(e => Object.assign(e, { at: Math.min(e.at, np ? 0 : R.ps.length) })), part: !!(R.part || np), code: R.code, fld: R.fld, q: R.q, bt: R.bt, gap: R.gap, qm: R.qm, rbi: R.rbi, run: !!R.run, sb: R.sb, cs: R.cs, memo: R.memo };
   if (ed) { const i = g.pas.findIndex(p => p.id === ed); g.pas[i] = pa; } else g.pas.push(pa);
   const was = ed, ok = save(g); ed = null; D = fresh(g); tab = 'hit'; if (was) { const d = rd(K('draft'), null); if (d && d.gid === gid && d.D) D = d.D; } else keepD();
   closeSheet(); render(); scrollTo(0, 0); if (ok) toast((was ? '고쳤습니다: ' : '저장했습니다: ') + paText(pa));
@@ -350,10 +363,10 @@ function saveR() {
 function paSheet(g, p) {
   const n = g.pas.indexOf(p) + 1;
   sheet(n + '번째 타석 · ' + paText(p), g.date + ' vs ' + (g.opp || '상대'), '<div class="sec"><b>들어설 때</b>' + miniB(p.bs) + ' ' + p.inn + '회 ' + ['무사', '1사', '2사'][p.outs] + ' ' + baseTx(p.bs) + (p.us !== '' && p.us != null && p.them !== '' ? ' · ' + esc(p.us) + ':' + esc(p.them) : '') + (p.pit || p.hand ? '<br>투수 ' + esc([p.pit, p.hand ? (p.hand === 'L' ? '좌투' : '우투') : ''].filter(Boolean).join(' ')) : '') + '</div>' +
-    '<div class="sec"><b>공 하나하나</b>' + (p.ps.length ? tbl(['', '카운트', '결과', '구종', '존'], p.ps.map((x, i) => { const c = cnt(p.ps.slice(0, i)); return [(i + 1) + '구', c.b + '-' + c.s, PN[x.r], esc(x.t || ''), zoneOf(x) == null ? '' : zoneOf(x) ? '안' : '밖']; })) : '<span class="small">투구 기록이 없습니다.</span>') + (p.part && p.ps.length ? '<p class="small">투구가 일부만 기록된 타석입니다.</p>' : '') + '</div>' +
+    '<div class="sec"><b>공 하나하나</b>' + (p.ps.length + evs(p).length ? tbl(['', '카운트', '결과', '구종', '존'], seqList(p).map(({ p: x, i, e }) => { if (e) { const c = cnt(p.ps.slice(0, e.at)); return ['', c.b + '-' + c.s, esc(evTx(e)), '', '']; } const c = cnt(p.ps.slice(0, i)); return [(i + 1) + '구', c.b + '-' + c.s, PN[x.r], esc(x.t || ''), zoneOf(x) == null ? '' : zoneOf(x) ? '안' : '밖']; })) : '<span class="small">투구 기록이 없습니다.</span>') + (p.part && p.ps.length ? '<p class="small">투구가 일부만 기록된 타석입니다.</p>' : '') + '</div>' +
     '<div class="sec"><b>결과</b>' + esc(paText(p)) + ' ' + esc(BY[p.code].ko) + [gapTx(p), p.bt, p.q].filter(Boolean).map(x => ' · ' + esc(x)).join('') + ' ' + side(p) + (p.qm ? '<p>타구: ' + esc(p.qm) + '</p>' : '') + (p.memo ? '<p>' + esc(p.memo) + '</p>' : '') + '</div>' +
     '<div class="foot"><button class="btn" data-close>닫기</button><button class="btn pri" id="pE">고치기</button></div>');
-  $('pE').onclick = () => { if (gid !== g.id) { gid = g.id; } if (!ed && D && D.ps && view === 'rec') keepD(); ed = p.id; D = clone({ inn: p.inn, outs: p.outs, bs: p.bs, pit: p.pit, hand: p.hand, us: p.us, them: p.them, ps: p.ps }); tab = PADS.find(x => x[2].includes(p.code))[0]; view = 'rec'; closeSheet(); render(); scrollTo(0, 0); };
+  $('pE').onclick = () => { if (gid !== g.id) { gid = g.id; } if (!ed && D && D.ps && view === 'rec') keepD(); ed = p.id; D = clone({ inn: p.inn, outs: p.outs, bs: p.bs, pit: p.pit, hand: p.hand, us: p.us, them: p.them, ps: p.ps, ev: evs(p) }); tab = PADS.find(x => x[2].includes(p.code))[0]; view = 'rec'; closeSheet(); render(); scrollTo(0, 0); };
 }
 
 /* ---------- 경기 ---------- */
@@ -383,7 +396,7 @@ function fromTeam(g, name) {
     let j = c.ev - 1; while (j >= 0 && g.events[j].t !== 'pa') j--;
     const S0 = BS.replay(Object.assign(clone(g), { events: g.events.slice(0, j + 1) })), same = S0.half === us && S0.inning === c.inn;
     const o0 = same ? S0.outs : 0, b0 = same ? [1, 2, 3].reduce((x, b) => x | (S0.bases[b] ? 1 << (b - 1) : 0), 0) : 0;
-    out.push({ id: g.id + '-' + i, inn: c.inn, outs: o0, bs: b0, pit: /^\d*번? ?투수/.test(pit.name || '') ? '' : pit.name || '', hand: '', us: '', them: '', ps: f.ps, part: f.part, code: c.code, fld: String(c.fld || ((g.events[c.ev] || {}).fld) || ''), q: '', bt: BTC[c.code] || '', gap: '', qm: '', rbi: c.rbi || 0, run: !!c.scored, sb: n('SB'), cs: n('CS'), memo: c.memo || '' });
+    out.push({ id: g.id + '-' + i, inn: c.inn, outs: o0, bs: b0, pit: /^\d*번? ?투수/.test(pit.name || '') ? '' : pit.name || '', hand: '', us: '', them: '', ps: f.ps, ev: [], part: f.part, code: c.code, fld: String(c.fld || ((g.events[c.ev] || {}).fld) || ''), q: '', bt: BTC[c.code] || '', gap: '', qm: '', rbi: c.rbi || 0, run: !!c.scored, sb: n('SB'), cs: n('CS'), memo: c.memo || '' });
   });
   const t = a => a.reduce((x, y) => x + (y || 0), 0), a = t(S.runs[us]), b = t(S.runs[th]);
   return { pas: out, res: S.over ? a + ':' + b + ' ' + (a > b ? '승' : a < b ? '패' : '무') : '' };
@@ -416,7 +429,7 @@ async function importSheet() {
 async function copy(t, w) { try { await navigator.clipboard.writeText(t); toast(w + ' 복사했습니다'); } catch (e) { sheet('복사', '길게 눌러 전체를 복사하세요.', '<textarea rows="10" id="cp">' + esc(t) + '</textarea><div class="foot"><button class="btn pri" data-close>닫기</button></div>'); $('cp').select(); } }
 function tsv() {
   const c = v => String(v == null ? '' : v).replace(/[\t\n]/g, ' ');
-  return [['날짜', '팀', '상대', '대회', '타석', '이닝', '아웃', '주자', '우리', '상대점수', '투수', '좌우', '투구', '볼', '스트라이크', '결과', '표기', '타구질', '타구종류', '빠진곳', '타구메모', '타점', '득점', '도루', '도루실패', '메모']].concat(all().slice().reverse().flatMap(g => g.pas.map((p, i) => { const k = cnt(p.ps.slice(0, ended(p.ps) ? -1 : undefined)); return [g.date, g.team, g.opp, g.comp, i + 1, p.inn, p.outs, baseTx(p.bs), p.us, p.them, p.pit, p.hand === 'L' ? '좌' : p.hand === 'R' ? '우' : '', p.ps.map(x => PS[x.r]).join(' '), p.ps.length ? k.b : '', p.ps.length ? k.s : '', BY[p.code].ko, paText(p), p.q, p.bt, gapTx(p), p.qm, p.rbi, p.run ? 1 : 0, p.sb, p.cs, p.memo]; }))).map(r => r.map(c).join('\t')).join('\n');
+  return [['날짜', '팀', '상대', '대회', '타석', '이닝', '아웃', '주자', '우리', '상대점수', '투수', '좌우', '투구', '견제', '발뗌', '볼', '스트라이크', '결과', '표기', '타구질', '타구종류', '빠진곳', '타구메모', '타점', '득점', '도루', '도루실패', '메모']].concat(all().slice().reverse().flatMap(g => g.pas.map((p, i) => { const k = cnt(p.ps.slice(0, ended(p.ps) ? -1 : undefined)); return [g.date, g.team, g.opp, g.comp, i + 1, p.inn, p.outs, baseTx(p.bs), p.us, p.them, p.pit, p.hand === 'L' ? '좌' : p.hand === 'R' ? '우' : '', seqList(p).map(x => x.e ? ES[x.e.k] : PS[x.p.r]).join(' '), evs(p).filter(e => e.k === 'P').length, evs(p).filter(e => e.k === 'D').length, p.ps.length ? k.b : '', p.ps.length ? k.s : '', BY[p.code].ko, paText(p), p.q, p.bt, gapTx(p), p.qm, p.rbi, p.run ? 1 : 0, p.sb, p.cs, p.memo]; }))).map(r => r.map(c).join('\t')).join('\n');
 }
 function bakSheet() {
   sheet('복사 · 백업', '', '<div class="sec"><button class="btn" id="bT" style="width:100%">구글 시트용으로 복사 (타석마다 한 줄)</button></div><div class="sec"><button class="btn" id="bD" style="width:100%">백업 파일 저장</button></div><div class="sec"><label for="bF">백업 파일 불러오기</label><input type="file" id="bF" accept=".json,application/json"></div><div class="foot"><button class="btn pri" data-close>닫기</button></div>');
@@ -424,7 +437,7 @@ function bakSheet() {
   $('bD').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'bsk-my', games })], { type: 'application/json' })); a.download = '내 타석 기록 ' + today() + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
   $('bF').onchange = async e => {
     try { const j = JSON.parse(await e.target.files[0].text()); if (j.app !== 'bsk-my' || !j.games) throw 0; let n = 0;
-      Object.values(j.games).forEach(g => { if (!g || !/^[\w-]+$/.test(g.id || '') || !Array.isArray(g.pas) || !g.pas.every(p => BY[p.code] && Array.isArray(p.ps) && p.ps.every(x => PN[x.r]) && /^[1-9]?(-[1-9])*$/.test(p.fld || '') && +p.inn > 0 && [0, 1, 2].includes(p.outs) && (!p.gap || GAPS[p.gap]))) return; if (!games[g.id] || (games[g.id].updated || 0) < (g.updated || 0)) { games[g.id] = g; dirty.add(g.id); n++; } });
+      Object.values(j.games).forEach(g => { if (!g || !/^[\w-]+$/.test(g.id || '') || !Array.isArray(g.pas) || !g.pas.every(p => BY[p.code] && Array.isArray(p.ps) && p.ps.every(x => PN[x.r]) && /^[1-9]?(-[1-9])*$/.test(p.fld || '') && +p.inn > 0 && [0, 1, 2].includes(p.outs) && (!p.gap || GAPS[p.gap]) && (!p.ev || (Array.isArray(p.ev) && p.ev.every(e => EN[e.k] && e.at >= 0 && [1, 2, 3, '', undefined].includes(e.b)))))) return; if (!games[g.id] || (games[g.id].updated || 0) < (g.updated || 0)) { games[g.id] = g; dirty.add(g.id); n++; } });
       persist(); push(); closeSheet(); render(); toast(n + '경기를 불러왔습니다'); } catch (x) { toast('이 페이지의 백업 파일이 아닙니다'); }
   };
 }
@@ -460,11 +473,13 @@ $('v').addEventListener('click', e => {
   else if (d.a === 'edX') { leaveEdit(); render(); }
   else if (d.a === 'edOk') openResult(g.pas.find(p => p.id === ed).code);
   else if (d.a === 'edDel') { const i = g.pas.findIndex(p => p.id === ed); sheet('이 타석을 삭제할까요?', (i + 1) + '번째 타석 ' + paText(g.pas[i]), '<div class="foot"><button class="btn" data-close>취소</button><button class="btn red" id="pX">삭제</button></div>'); $('pX').onclick = () => { g.pas.splice(i, 1); save(g); leaveEdit(); closeSheet(); render(); toast('삭제했습니다'); }; }
-  else if (d.a === 'undo') { D.ps.pop(); keepD(); render(); }
+  else if (d.a === 'undo') { const l = seqList(D).pop(); if (l.e) D.ev.splice(l.j, 1); else D.ps.pop(); keepD(); render(); }
   else if (d.b) { D.bs ^= 1 << (d.b - 1); keepD(); render(); }
   else if (d.o) { D.outs = +d.o; keepD(); render(); }
   else if (d.st) { D.inn = Math.max(1, Math.min(20, D.inn + +d.st.split(':')[1])); keepD(); render(); }
   else if (d.pi) pitchSheet(+d.pi);
+  else if (d.ei) evSheet(+d.ei);
+  else if (d.e) { const r = [1, 2, 3].filter(x => has(D.bs, x)), v = { k: d.e, at: D.ps.length }; if (d.e === 'P') { v.b = r.length === 1 ? r[0] : ''; v.o = ''; } D.ev = evs(D).concat(v); keepD(); render(); if (d.e === 'P' && r.length > 1) evSheet(D.ev.length - 1); }
   else if (d.t) { tab = d.t; render(); }
   else if (d.p) { D.ps.push({ r: d.p }); keepD(); const c = cnt(D.ps), so = c.s >= 3, bb = c.b >= 4; if (so) tab = 'so'; if (bb) tab = 'hit'; render(); if (bb) openResult('BB'); else if (so) openResult(d.p === 'S' ? 'KL' : 'K'); }
   else if (d.c) openResult(d.c);
