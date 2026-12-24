@@ -535,7 +535,7 @@ function account() {
 /* ---------- 누르기 ---------- */
 function leaveEdit() { ed = null; const g = G(), d = rd(K('draft'), null); D = g ? (d && d.gid === gid && d.D ? d.D : fresh(g)) : null; }
 $('nav').onclick = e => { const b = e.target.closest('button'); if (b) { if (ed) leaveEdit(); view = b.dataset.v; render(); scrollTo(0, 0); } };
-$('sync').onclick = account;
+$('sync').onclick = () => { account(); if (window.APP_VERSION) $('shB').insertAdjacentHTML('beforeend', '<p class="small">앱 버전 ' + window.APP_VERSION + '</p>'); };
 $('v').addEventListener('change', e => { const s = e.target.closest('[data-f]'); if (s) { fl[s.dataset.f] = s.value; render(); } });
 $('v').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('td[data-pa],g[data-pa]')) { e.preventDefault(); e.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); } });
 $('v').addEventListener('click', e => {
@@ -567,6 +567,15 @@ $('v').addEventListener('click', e => {
 });
 let wc = COLS(); addEventListener('resize', () => { if (COLS() !== wc) { wc = COLS(); if (!$('sh').classList.contains('on')) render(); } });
 addEventListener('online', push);
-loadLocal(); render(); initCloud();
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+loadLocal(); render();
+/* 자동 업데이트로 새로고침된 경우 보던 경기로 돌아감 */
+try { const k = JSON.parse(sessionStorage.getItem('bsk-my-back')); sessionStorage.removeItem('bsk-my-back'); if (k) { if (games[k.gid]) open(k.gid); view = k.view; render(); } } catch (e) {}
+initCloud();
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  /* 새 버전이 올라오면 자동으로 적용. 입력 창이 열려 있으면 닫힌 뒤에 새로고침(적던 공은 임시 저장돼 있음) */
+  const sw = navigator.serviceWorker; let had = !!sw.controller, done = false;
+  const apply = () => { if (done) return; if (ed || $('sh').classList.contains('on')) { setTimeout(apply, 2000); return; } done = true; try { sessionStorage.setItem('bsk-my-back', JSON.stringify({ gid, view })); } catch (e) {} location.reload(); };
+  sw.addEventListener('controllerchange', () => { if (had) apply(); had = true; });
+  sw.register('sw.js').then(r => { document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update().catch(() => {}); }); }).catch(() => {});
+}
 })();
