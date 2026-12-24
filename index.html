@@ -411,6 +411,7 @@ td.l,th.l{text-align:left}
   <h3>실책이 낀 플레이의 타점·자책</h3>
   <ul class="rules">
     <li>주자 결과의 <b>실책</b>은 "실책 때문에 더 간 것", <b>실책 없으면 아웃</b>은 "실책이 없었다면 아웃이었을 것"입니다. 포스 송구를 놓쳐 주자가 산 경우처럼 아웃 하나가 날아갔다면 <b>실책 없으면 아웃</b>을 켜세요(실책도 함께 켜집니다).</li>
+    <li><b>삼진·낫아웃</b> 중에 주자가 들어오면 누구의 타점도 아님. 타자는 삼진과 1타수, 투수는 탈삼진. 득점은 폭투면 자책, 포일·실책이면 비자책.</li>
     <li>병살타는 타점 없음. 1루 송구를 놓쳐 포스 병살이 무산된 경우(타자에 <b>실책 없으면 아웃</b>, 앞 주자 포스아웃)도 타점 없음.</li>
     <li>2아웃 전 실책이라도 3루 주자가 실책 없이도 들어왔을 플레이면 타점 1(실책 출루에서 자동 제안). 예: 무사 만루 유격수→2루 포스 송구를 2루수가 놓침 → F.C(6→4), 1루 주자 <b>실책 없으면 아웃</b>, 타점 1·자책 1.</li>
     <li>2아웃 뒤 실책으로 3번째 아웃을 못 잡은 플레이의 득점은 타점 없음·비자책. 자책점은 실책이 없었다고 보고 아웃 수를 다시 세어, 원래 이닝이 끝났어야 할 뒤의 득점은 비자책으로 처리합니다.</li>
@@ -426,7 +427,7 @@ td.l,th.l{text-align:left}
     <li>다음 타자 순서, 이닝 교대, 아웃 카운트, 볼카운트 초기화</li>
     <li>기록지 칸 위치: 새 이닝은 직전에 쓴 열의 다음 열부터, 타자일순이면 다음 열로 넘어감</li>
     <li>주자 진루 기본값 제안(볼넷은 밀려나는 주자만, 2루타는 모두 두 베이스 등)과 진루시킨 타자 타순 표기</li>
-    <li>타점 자동 계산(병살·실책·낫아웃 출루 때는 0), 득점·안타·실책·잔루 집계</li>
+    <li>타점 자동 계산(병살·실책·삼진·낫아웃 때는 0), 득점·안타·실책·잔루 집계</li>
     <li>3번째 아웃이 타자주자나 포스아웃이면 같은 플레이의 득점 자동 불인정</li>
   </ul>
   <h3>저장을 막는 오류</h3>
@@ -803,7 +804,7 @@ form.ng input,form.ng select,.sel,.sh input,.sh select{padding-block:8px}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script>window.APP_VERSION = 'v47';</script>
+<script>window.APP_VERSION = 'v48';</script>
 <script src="firebase-config.js"></script>
 <script src="engine.js"></script>
 <script src="app.js"></script>

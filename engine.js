@@ -239,6 +239,7 @@ function applyPA(S, ev, game, idx) {
     const to = mv[b] != null ? mv[b] : b, rc = S.cells[r.cell];
     const tag = label + (me[b] ? 'E' : '');
     if (me[b] || mo[b]) { S.errs[f]++; r.aided = true; }
+    if ((ev.code === 'KPB' || ev.code === 'KE') && to !== b && to !== 'X') r.aided = true; // 포일·실책 낫아웃으로 진루·득점한 주자는 비자책(폭투는 자책)
     if (to === 'X') { if (d.cat === 'hit') getBat(S, r.t, r.s).BRO++; S.outs++; rc.outNo = S.outs; rc.adv.push({ to: 'X', by: tag, fr: b, bo: s + 1, pa: 1, ci: cell.id, on: S.outs, e: !!me[b], ot: (oi[b] || {}).ot, ob: (oi[b] || {}).ob, tx: (oi[b] || {}).tx || '' }); P.outs++; if (r.resp != null && r.resp !== S.pc[f]) inhOut.push(r); }
     else if (to === 4) {
       const a = { to: 4, by: tag, fr: b, bo: s + 1, pa: 1, ci: cell.id, e: !!me[b] }; rc.adv.push(a);
@@ -261,7 +262,8 @@ function applyPA(S, ev, game, idx) {
   };
   if (FLY_FIRST.includes(ev.code)) { doBatter(); [3, 2, 1].forEach(doRunner); }
   else { [3, 2, 1].forEach(doRunner); doBatter(); }
-  const rbi = noRun ? 0 : (ev.rbi || 0); B.RBI += rbi; cell.rbi = rbi;
+  const rbi = noRun || d.cat === 'so' ? 0 : (ev.rbi || 0); // 삼진·낫아웃 중 득점은 누구의 타점도 아님(예전에 저장된 값도 무시)
+  B.RBI += rbi; cell.rbi = rbi;
   sc.forEach((x, i) => { if (i < rbi) { if (x.self) x.self.rbiSelf = true; else x.rbi = true; } });
   S.xo += moN;
   if (moN) cell.mo = moN;
@@ -487,9 +489,9 @@ function runDefaults(S, code) {
    - 실책이 끼어도 2아웃 전이고 3루 주자가 실책 없이도 들어왔을 플레이면 타점 (a)(3)
      → 실책 출루(E)에서 2아웃 전 3루 주자가 실책 도움 없이 홈인하면 1타점을 기본으로 제안
    - 2아웃에서 실책으로 3번째 아웃을 못 잡은 플레이의 득점: 타점 없음
-   - 실책으로 진루해 들어온 주자, 낫아웃 출루(폭투·포일·실책) 중 득점: 타점 없음 */
+   - 실책으로 진루해 들어온 주자, 삼진·낫아웃(아웃·폭투·포일·실책) 중 득점: 타점 없음 */
 function autoRBI(S, ev) {
-  const d = BY[ev.code]; if (!d || ['KE', 'KWP', 'KPB'].includes(ev.code)) return 0;
+  const d = BY[ev.code]; if (!d || d.cat === 'so') return 0;
   const mv = ev.mv || {}, me = ev.me || {}, mo = ev.mo || {}, oi = outInfo(S, ev);
   if (oi.forceDP || oi.reverse) return 0; // 포스·역포스 병살타 (9.04(b)(1))
   const forceOut = [1, 2, 3].some(b => oi[b] && oi[b].ot === 'F');

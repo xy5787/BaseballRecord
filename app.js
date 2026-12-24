@@ -571,7 +571,7 @@ function buildEv() {
     const v = BS.validate(S, Object.assign({}, ev, { rbi: 0 }), G);
     ev.noRun = v.autoNoRun || draft.noRun;
     if (!ev.noRun) delete ev.noRun;
-    ev.rbi = draft.rbiAuto ? (ev.noRun ? 0 : BS.autoRBI(S, ev)) : draft.rbi;
+    ev.rbi = draft.rbiAuto || BS.BY[ev.code].cat === 'so' ? (ev.noRun ? 0 : BS.autoRBI(S, ev)) : draft.rbi;
     draft.rbi = ev.rbi;
   }
   return ev;
@@ -671,7 +671,7 @@ function updDraft() {
   if (v2) { v.E = v.E.concat(v2.E); v.W = v.W.concat(v2.W); v.I = v.I.concat(v2.I); }
   let bh = '';
   if (isPA) {
-    bh = '<div class="sec"><b>타점 ' + (draft.rbiAuto ? '<span class="small">(자동)</span>' : '<button class="btn" data-rbi="auto" style="min-height:32px;padding:2px 10px">자동으로</button>') + '</b><div class="step"><button data-rbi="-1" aria-label="타점 빼기">−</button><output>' + ev.rbi + '</output><button data-rbi="1" aria-label="타점 더하기">+</button></div></div>';
+    bh = d.cat === 'so' ? '<div class="sec"><b>타점 없음</b><p class="small">삼진·낫아웃 중에 들어온 득점은 누구의 타점도 아닙니다.' + (d.nao && draft.code !== 'KO' ? (draft.code === 'KWP' ? ' 폭투로 들어온 점수는 투수 자책점입니다.' : ' 포일·실책으로 들어온 점수는 비자책점입니다.') : '') + '</p></div>' : '<div class="sec"><b>타점 ' + (draft.rbiAuto ? '<span class="small">(자동)</span>' : '<button class="btn" data-rbi="auto" style="min-height:32px;padding:2px 10px">자동으로</button>') + '</b><div class="step"><button data-rbi="-1" aria-label="타점 빼기">−</button><output>' + ev.rbi + '</output><button data-rbi="1" aria-label="타점 더하기">+</button></div></div>';
     const parts = [...[1, 2, 3].filter(b => S.bases[b]).map(b => draft.mv[b] != null ? draft.mv[b] : b), draft.bTo];
     const outsOn = parts.filter(x => x === 'X').length, runsOn = parts.filter(x => x === 4).length;
     if (S.outs + outsOn === 3 && runsOn && !v.autoNoRun) bh += '<div class="sec"><b>3아웃 플레이의 득점</b><div class="chips"><button data-nr="0" aria-pressed="' + !draft.noRun + '">인정</button><button data-nr="1" class="x" aria-pressed="' + !!draft.noRun + '">불인정</button></div></div>';
