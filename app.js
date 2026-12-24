@@ -1395,22 +1395,20 @@ function openCompEdit(g) {
 /* ---------- 스프레이 차트 ----------
    타구 위치는 기록된 방향·수비 번호(첫 번째로 공을 잡은 수비수)와 타구 종류로 추정합니다.
    좌표: 홈플레이트 기준 각도(0 = 중견수 방향, + = 우익수 쪽)와 거리(피트) */
-/* 우리 구장: 축구장 겸용 직사각형. 홈은 아래쪽 모서리 안쪽, 좌측 파울라인은 짧은 변, 우측 파울라인은 긴 변을 따라감.
-   좌표는 피트, 홈 = (0,0), 중견수 방향 = +y. 치수는 보내준 그림을 기준으로 잡은 근삿값 */
-const FIELD = (() => {
-  const r = Math.SQRT1_2, inset = 36, SH = 223, LG = 294;          // 모서리에서 홈까지, 짧은 변, 긴 변
-  const u = [-r, r], v = [r, r], B = [0, -inset];
-  const L = [B[0] + SH * u[0], B[1] + SH * u[1]], R = [B[0] + LG * v[0], B[1] + LG * v[1]], T = [L[0] + LG * v[0], L[1] + LG * v[1]];
-  return { u, v, B, L, R, T, SH, LG };
-})();
+/* 우리 구장: 성균관대 운동장. 항공사진의 실측 거리(좌 66.5m, 가장 깊은 우중간 101.4m, 우 82.9m)로 축척을 구해 담장과 축구장 선을 딴 것.
+   좌표는 피트, 홈 = (0,0), 두 파울라인의 가운데 = +y */
+const FIELD = {
+  p: [[-23,4],[-66,51],[-109,92],[-150,136],[-155,155],[-137,173],[-118,195],[-100,214],[-80,235],[-53,257],[-25,276],[20,299],[51,316],[62,326],[88,300],[124,265],[163,227],[193,191],[197,187],[178,166],[123,114],[55,48],[0,-5],[-7,-11]],
+  soc: [[[60,317],[-131,132],[-5,2],[187,187]],[[-20,20],[16,56],[-76,149],[-115,113]],[[77,298],[39,262],[131,168],[169,204]],[[-46,45],[-35,56],[-76,99],[-88,88]],[[102,272],[90,261],[131,218],[143,229]],[[-36,224],[91,94]]], c: [28,159], cr: 30
+};
 function fenceDist(th) {
-  const d = [Math.sin(th * Math.PI / 180), Math.cos(th * Math.PI / 180)]; let best = Infinity;
-  [[FIELD.L, FIELD.T], [FIELD.T, FIELD.R]].forEach(([p, q]) => {
-    const e = [q[0] - p[0], q[1] - p[1]], den = d[0] * e[1] - d[1] * e[0]; if (Math.abs(den) < 1e-9) return;
+  const P = FIELD.p, d = [Math.sin(th * Math.PI / 180), Math.cos(th * Math.PI / 180)]; let best = 0;
+  P.forEach((p, i) => {
+    const q = P[(i + 1) % P.length], e = [q[0] - p[0], q[1] - p[1]], den = d[0] * e[1] - d[1] * e[0]; if (Math.abs(den) < 1e-9) return;
     const t = (p[0] * e[1] - p[1] * e[0]) / den, s = (p[0] * d[1] - p[1] * d[0]) / den;
-    if (t > 0 && s >= -0.02 && s <= 1.02) best = Math.min(best, t);
+    if (t > 0 && s >= 0 && s <= 1) best = Math.max(best, t);
   });
-  return best === Infinity ? 250 : best;
+  return best || 250;
 }
 /* 수비 위치: 내야는 [각도, 피트], 외야는 [각도, 담장까지 거리의 비율] */
 const SP_POS = { 1: [0, 60], 2: [0, 18], 3: [36, 95], 4: [14, 135], 5: [-36, 95], 6: [-14, 135], 7: [-27, 0.72], 8: [0, 0.74], 9: [27, 0.72] };
@@ -1426,12 +1424,12 @@ function spPoint(code, fld, key) {
   if (code === '2B' || code === '3B') th = th * 1.25;
   th += j1 * (of || ['2B', '3B', 'HR'].includes(code) ? 16 : 9);
   if (code !== 'FF') th = Math.max(-43, Math.min(43, th));
-  if (code === '1B') rr = of ? fr(0.64 + j2 * 0.2) : SP_POS[f][1] * (0.95 + j2 * 0.14);
+  if (code === '1B') rr = of ? Math.max(165 + j2 * 14, fr(0.64 + j2 * 0.2)) : SP_POS[f][1] * (0.95 + j2 * 0.14);
   else if (code === '2B') rr = fr(0.86 + j2 * 0.1);
   else if (code === '3B') rr = fr(0.93 + j2 * 0.06);
   else if (code === 'HR') rr = fr(1.07 + Math.abs(j2) * 0.08);
   else if (code === 'FF') { th = f === 2 ? (j1 < 0 ? -62 : 62) : (SP_POS[f][0] < 0 ? -51 : 51) + j1 * 3; rr = f === 2 ? 30 + j2 * 10 : of ? 150 + j2 * 40 : 75 + j2 * 25; }
-  else if (of) rr = fr((code === 'LO' ? 0.62 : ['FO', 'SF', 'IFF'].includes(code) ? SP_POS[f][1] : 0.5) + j2 * 0.12);
+  else if (of) rr = Math.max(165 + j2 * 14, fr((code === 'LO' ? 0.62 : ['FO', 'SF', 'IFF'].includes(code) ? SP_POS[f][1] : 0.5) + j2 * 0.12));
   else rr = SP_POS[f][1] * ((['FO', 'SF', 'IFF'].includes(code) ? 1.12 : code === 'LO' ? 1.05 : 1) + j2 * 0.14);
   return { th, rr };
 }
@@ -1458,22 +1456,17 @@ function sprayNames(list, mode) {
   return [...s];
 }
 function sprayField(pts) {
-  const k = 0.95, X0 = -178, Y0 = 352;
+  const k = 0.95, X0 = -190, Y0 = 385;
   const px = ([x, y]) => [((x - X0) * k).toFixed(1), ((Y0 - y) * k).toFixed(1)];
   const P = (th, r) => px([r * Math.sin(th * Math.PI / 180), r * Math.cos(th * Math.PI / 180)]);
-  const add = (p, d, s) => [p[0] + d[0] * s, p[1] + d[1] * s];
   const poly = (ps, attrs) => '<polygon points="' + ps.map(p => px(p).join(',')).join(' ') + '" ' + attrs + '/>';
   const line = (p, q, attrs) => { const [a1, b1] = px(p), [a2, b2] = px(q); return '<line x1="' + a1 + '" y1="' + b1 + '" x2="' + a2 + '" y2="' + b2 + '" ' + attrs + '/>'; };
-  const { u, v, B, L, R, T, SH, LG } = FIELD;
   const fl = [fenceDist(-45) * Math.sin(-Math.PI / 4), fenceDist(-45) * Math.cos(Math.PI / 4)], fr = [fenceDist(45) * Math.sin(Math.PI / 4), fenceDist(45) * Math.cos(Math.PI / 4)];
   // 축구장 표시(흐리게)
-  const C = add(B, [T[0] - B[0], T[1] - B[1]], 0.5), M1 = add(B, u, SH / 2), M2 = add(R, u, SH / 2);
-  const box = (M, dir, w, dep) => [add(M, u, -w / 2), add(M, u, w / 2), add(add(M, u, w / 2), dir, dep), add(add(M, u, -w / 2), dir, dep)];
-  const mv = [-v[0], -v[1]], soc = 'fill="none" stroke="#fff" stroke-opacity=".32" stroke-width="1.2"';
-  const circ = []; for (let i = 0; i < 36; i++) circ.push(add(add(C, u, 30 * Math.cos(i * Math.PI / 18)), v, 30 * Math.sin(i * Math.PI / 18)));
-  let h = '<svg viewBox="0 0 390 385" class="spsvg" role="img" aria-label="스프레이 차트 · 우리 구장">' +
-    poly([B, L, T, R], 'fill="var(--spgrass)" stroke="var(--spline)" stroke-width="2"') +
-    line(add(C, u, -SH / 2), add(C, u, SH / 2), soc) + poly(circ, soc) + poly(box(M1, v, 132, 54), soc) + poly(box(M2, mv, 132, 54), soc) + poly(box(M1, v, 60, 18), soc) + poly(box(M2, mv, 60, 18), soc);
+  const soc = 'fill="none" stroke="#fff" stroke-opacity=".32" stroke-width="1.2"', [ccx, ccy] = px(FIELD.c);
+  let h = '<svg viewBox="0 0 390 400" class="spsvg" role="img" aria-label="스프레이 차트 · 성균관대 운동장">' +
+    poly(FIELD.p, 'fill="var(--spgrass)" stroke="var(--spline)" stroke-width="2" stroke-linejoin="round"') +
+    FIELD.soc.map(l => l.length === 2 ? line(l[0], l[1], soc) : poly(l, soc)).join('') + '<circle cx="' + ccx + '" cy="' + ccy + '" r="' + (FIELD.cr * k).toFixed(1) + '" ' + soc + '/>';
   const dirt = [[0, 0]]; for (let th = -45; th <= 45; th += 5) dirt.push([150 * Math.sin(th * Math.PI / 180), 150 * Math.cos(th * Math.PI / 180)]);
   const b1 = [63.6, 63.6], b2 = [0, 127.3], b3 = [-63.6, 63.6];
   h += poly(dirt, 'fill="var(--spdirt)"') + poly([[0, 0], b1, b2, b3], 'fill="var(--spgrass)" stroke="#fff" stroke-width="1.2"') +
@@ -1510,7 +1503,7 @@ function renderSpray(list, boxId, fixed) {
     '<div class="splg">' + ['1B', '2B', '3B', 'HR', 'ROE', 'OUT'].filter(k => st.outs || !['OUT', 'ROE'].includes(k)).map(k => '<span><i style="' + (k === 'OUT' ? 'border:2px solid ' + SP_KIND[k][1] : 'background:' + SP_KIND[k][1]) + '"></i>' + SP_KIND[k][0] + ' ' + cnt(k) + '</span>').join('') + '</div></div>' +
     '<div class="spside"><b>방향</b>' + bar('좌측 (5·6·7)', zone('L')) + bar('중앙 (1·2·8)', zone('C')) + bar('우측 (3·4·9)', zone('R')) +
     (st.outs && outs.length ? '<b style="margin-top:12px">아웃 타구 종류</b>' + bar('땅볼', oc(['GO', 'DP', 'TP', 'SH']), outs.length) + bar('뜬공', oc(['FO', 'FF', 'IFF', 'SF']), outs.length) + bar('직선타', oc(['LO']), outs.length) : '') +
-    '<p class="small">점 위치는 기록한 방향·수비 번호와 타구 종류로 잡은 대략적인 위치입니다. 점을 누르면 어떤 타석인지 보입니다.' + (noDir ? ' 방향을 기록하지 않은 안타 ' + noDir + '개는 빠져 있습니다.' : '') + '</p>' +
+    '<p class="small">점 위치는 기록한 방향·수비 번호와 타구 종류로 잡은 대략적인 위치입니다. 점을 누르면 어떤 타석인지 보입니다. 구장은 성균관대 운동장 실측(좌 66.5m · 가장 깊은 우중간 101.4m · 우 82.9m)입니다.' + (noDir ? ' 방향을 기록하지 않은 안타 ' + noDir + '개는 빠져 있습니다.' : '') + '</p>' +
     '<button class="btn sp-img">차트 이미지 저장</button></div></div>';
   if (q('.sp-mode')) q('.sp-mode').onclick = e => { const b = e.target.closest('[data-sm]'); if (!b) return; st.mode = b.dataset.sm; if (!fixed) st.who = ''; renderSpray(list, box.id, fixed); };
   if (q('.sp-who')) q('.sp-who').onchange = e => { st.who = e.target.value; renderSpray(list, box.id, fixed); };
